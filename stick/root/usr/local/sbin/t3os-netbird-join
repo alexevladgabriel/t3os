@@ -18,3 +18,4 @@ out=$(netbird up --setup-key-file "$key" ${url:+--management-url "$url"} 2>&1) |
 }
 echo "$out"
 rm -f "$key"
+/usr/local/sbin/t3os-close-public || true

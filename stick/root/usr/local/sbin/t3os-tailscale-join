@@ -19,3 +19,4 @@ out=$(tailscale up --auth-key="file:$key" \
 }
 tailscale set --auto-update || true
 rm -f "$key"
+/usr/local/sbin/t3os-close-public || true

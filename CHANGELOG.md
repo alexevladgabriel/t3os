@@ -41,6 +41,12 @@ others have data that is not Linux (Windows, say), t3os installs onto the empty 
 that erases nothing. With Linux on a disk with data (an older Ubuntu, or t3os itself after the
 install), a disk that cannot be read, or no empty disk, the disk menu asks as before.
 
+**A VPS, reachable only over Tailscale or NetBird.** With `T3OS_PRIVATE_ONLY=1` (and a Tailscale
+or NetBird key), the firewall trusts no private network (on a VPS that can be the provider's,
+with other customers on it), mDNS stays off, and `t3os-close-public` closes SSH from the
+internet once the PC joined. Until then SSH stays open with keys only, so a failed join never
+locks anybody out. `find.sh` asks the NetBird peers too, so the PC is found through the mesh.
+
 ### On a box you already have
 
 **firewall-netbird: the firewall trusts NetBird**

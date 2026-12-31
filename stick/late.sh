@@ -17,10 +17,16 @@ install -d -m 750 "$t/etc/sudoers.d"
 echo "$user ALL=(ALL) NOPASSWD:ALL" >"$t/etc/sudoers.d/90-t3os"
 chmod 440 "$t/etc/sudoers.d/90-t3os"
 chmod 755 "$t/usr/local/sbin/t3os-firstboot" "$t/usr/local/sbin/net-watchdog" "$t/usr/local/sbin/t3os-wifi" \
-  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-netbird-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
+  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-netbird-join" "$t/usr/local/sbin/t3os-close-public" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
   "$t/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$t/etc/update-motd.d/01-t3os" "$t/usr/local/lib/t3os/release" \
   "$t/usr/local/lib/t3os/console" "$t/usr/local/lib/t3os/panel" "$t/usr/local/bin/google-chrome"
 install -D -m 644 "$src/build-id" "$t/etc/t3os/build-id"
+# A VPS (T3OS_PRIVATE_ONLY): the provider's private network has strangers on it. Trust only
+# Tailscale and NetBird. t3os-close-public closes SSH from the internet once the PC joined.
+if [ "${T3OS_PRIVATE_ONLY:-0}" = 1 ]; then
+  sed -E '/^  set private[46] /s/; elements = \{[^}]*\}//' "$t/etc/t3os/firewall.nft" >"$t/etc/t3os/firewall.nft.new"
+  cat "$t/etc/t3os/firewall.nft.new" >"$t/etc/t3os/firewall.nft" && rm "$t/etc/t3os/firewall.nft.new"
+fi
 # What the box was installed from. Each update adds a line.
 install -D -m 644 "$src/history.jsonl" "$t/var/lib/t3os/history.jsonl"
 if [ -s "$src/tailscale-authkey" ]; then

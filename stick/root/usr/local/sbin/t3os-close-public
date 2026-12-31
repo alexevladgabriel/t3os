@@ -1,0 +1,16 @@
+#!/bin/sh
+# For a VPS (T3OS_PRIVATE_ONLY=1): once the PC is on Tailscale or NetBird, close SSH (and every
+# other public TCP port) to the internet, so it is reachable only through them. Until then SSH
+# stays open with keys only, so a failed join never locks anybody out. Safe to run again.
+set -eu
+. /etc/t3os/settings
+[ "${T3OS_PRIVATE_ONLY:-0}" = 1 ] || exit 0
+rules=${T3OS_FIREWALL:-/etc/t3os/firewall.nft}
+joined=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+[ -n "$joined" ] || joined=$(netbird status --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("netbirdIp", ""))' 2>/dev/null || true)
+[ -n "$joined" ] || { echo "t3os-close-public: not on Tailscale or NetBird yet; SSH stays open" >&2; exit 0; }
+grep -q '^  set public_tcp .*elements' "$rules" || exit 0
+sed -E '/^  set public_tcp /s/; elements = \{[^}]*\}//' "$rules" >"$rules.new"
+cat "$rules.new" >"$rules" && rm "$rules.new" # keeps the mode and owner of the file
+systemctl reload t3os-firewall 2>/dev/null || systemctl restart t3os-firewall
+logger -t t3os "SSH from the internet closed: reachable over Tailscale or NetBird ($joined)" || true

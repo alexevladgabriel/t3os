@@ -21,6 +21,7 @@ Never sign in to your email, your bank or your password manager on this PC.
 | Your home network | SSH, with your key only. The name `t3os.local`. T3 Code, with a pairing code. Each server that listens on all addresses. |
 | Your tailnet | The same, and the agent screens |
 | Your NetBird network | SSH, T3 Code, and each server that listens on all addresses. The agent screens only through `ssh -L` |
+| With `T3OS_PRIVATE_ONLY=1` (a VPS) | Only your tailnet or NetBird network. Private networks are not trusted, and SSH from the internet closes as soon as the PC joined (until then: SSH with your key only) |
 | The internet | SSH, with your key only, and Tailscale's own port. Most home routers block these too. |
 
 - **Agent screens** use VNC. They listen on the PC itself and on your tailnet.

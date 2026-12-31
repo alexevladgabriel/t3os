@@ -66,6 +66,7 @@ and do not follow `T3OS_HOME`.
 | `TS_AUTHKEY_FILE`, `TS_TAGS` | Tailscale auth key, or an OAuth client secret with its tags | Not joined |
 | `NB_SETUP_KEY_FILE` | NetBird setup key. First boot installs NetBird only with it. Works next to Tailscale | Not installed |
 | `NB_MANAGEMENT_URL` | A self-hosted NetBird, such as `https://netbird.example.com` | NetBird's own service |
+| `T3OS_PRIVATE_ONLY` | `1` for a VPS: reachable only over Tailscale or NetBird. The firewall trusts no private network, mDNS is off, and SSH from the internet closes once the PC joined. Needs a Tailscale or NetBird key | `0` |
 | `T3OS_INSTALL_PING` | `0` turns off the [anonymous ping](../docs/security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` does too | `1` |
 | `T3OS_HOME` | Folder for the SSH host key, `known_hosts`, `secrets/` and `vnc-password`. Export it, do not set it only in the file | `~/.config/t3os` |
 | `T3OS_LAYER` | A [package layer](#package-layer) that you built, or `none` | The one of the release |

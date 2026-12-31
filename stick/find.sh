@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Finds t3os boxes built on this machine: hosts whose SSH host key is the one
-# build.sh put on the stick. Asks the Tailscale peers and every address in this
+# build.sh put on the stick. Asks the Tailscale and NetBird peers and every address in this
 # machine's /24 LAN for their SSH host key. Prints one line per box: address, then
 # how it was found (tailscale <name>, or lan). Exits 1 when it finds none.
 #   stick/find.sh            tailnet, then LAN
@@ -26,7 +26,15 @@ for p in (json.load(sys.stdin).get("Peer") or {}).values():
     if p.get("Online") and p.get("TailscaleIPs"):
         print(p["TailscaleIPs"][0], "tailscale", p.get("HostName", "?"))' >>"$tmp/candidates" || true
 fi
-# Without a route there is no LAN to ask, but the Tailscale peers are still candidates.
+# NetBird peers too: a VPS with T3OS_PRIVATE_ONLY is reachable only over Tailscale or NetBird.
+if [[ ${1:-} != --lan ]] && command -v netbird >/dev/null; then
+  netbird status --json 2>/dev/null | python3 -c '
+import json, sys
+for p in (json.load(sys.stdin).get("peers") or {}).get("details") or []:
+    if p.get("netbirdIp"):
+        print(p["netbirdIp"].split("/")[0], "netbird", (p.get("fqdn") or "?").split(".")[0])' >>"$tmp/candidates" || true
+fi
+# Without a route there is no LAN to ask, but the Tailscale and NetBird peers are still candidates.
 if [[ $(uname -s) == Darwin ]]; then
   ifc=$(route -n get default 2>/dev/null | awk '/interface:/ { print $2 }') || true
   me=$(ipconfig getifaddr "${ifc:-en0}" 2>/dev/null || true)

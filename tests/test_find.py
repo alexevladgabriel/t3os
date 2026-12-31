@@ -19,12 +19,16 @@ MOCKS = {
 
 
 class FindTests(unittest.TestCase):
-    def find(self, system, route="yes", key="MATCH"):
+    def find(self, system, route="yes", key="MATCH", netbird=False):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         tmp = Path(folder.name)
         (tmp / "bin").mkdir()
-        for name, body in MOCKS.items():
+        # Never the netbird of this computer: its real peers are not part of the test.
+        mocks = dict(MOCKS, netbird="""echo '{"peers":{"details":[]}}'""")
+        if netbird:  # a VPS that is reachable only over NetBird
+            mocks["netbird"] = """echo '{"peers":{"details":[{"fqdn":"vps-1.netbird.cloud","netbirdIp":"203.0.113.9/16","status":"Connected"}]}}'"""
+        for name, body in mocks.items():
             (tmp / "bin" / name).write_text("#!/bin/sh\n" + body + "\n")
             (tmp / "bin" / name).chmod(0o755)
         (tmp / "ssh_host_ed25519_key.pub").write_text("ssh-ed25519 MATCH\n")
@@ -49,6 +53,11 @@ class FindTests(unittest.TestCase):
                 result, asked = self.find(system, route="no")
                 self.assertEqual((result.returncode, result.stdout), (0, "198.51.100.8 tailscale box\n"))
                 self.assertEqual(asked, ["198.51.100.8"])
+
+    def test_asks_the_netbird_peers_too(self):
+        result, asked = self.find("Linux", route="no", netbird=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(asked), ["198.51.100.8", "203.0.113.9"])
 
     def test_rejects_another_host_key_without_a_route(self):
         result, asked = self.find("Linux", route="no", key="OTHER")

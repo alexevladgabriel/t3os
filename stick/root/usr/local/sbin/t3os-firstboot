@@ -118,7 +118,12 @@ record() {
 # so a failed join does not block the rest of first boot.
 tailscale_join() {
   "${apt[@]}" update
-  "${apt[@]}" install avahi-daemon
+  # No mDNS on a VPS: it would announce the PC to strangers on the provider's network.
+  if [[ ${T3OS_PRIVATE_ONLY:-0} == 1 ]]; then
+    systemctl disable --now avahi-daemon.socket avahi-daemon.service 2>/dev/null || true
+  else
+    "${apt[@]}" install avahi-daemon
+  fi
   curl -fsSL https://tailscale.com/install.sh | sh
   # The user runs `tailscale serve` for `t3 pair --tailscale` and the screens.
   tailscale set --operator="$user"
@@ -321,6 +326,9 @@ if [[ -e /etc/t3os/netbird-management-url ]]; then
   else
     ts="$ts (NetBird not joined: $(journalctl _SYSTEMD_UNIT=t3os-netbird.service -n 1 -o cat 2>/dev/null | cut -c1-100))"
   fi
+fi
+if [[ ${T3OS_PRIVATE_ONLY:-0} == 1 ]]; then
+  if grep -q 'public_tcp.*elements' /etc/t3os/firewall.nft; then ts="$ts (SSH from the internet still open: not joined)"; else ts="$ts (only over Tailscale or NetBird)"; fi
 fi
 if ((${#failed[@]})); then
   status "incomplete, ${failed[*]} failed (see $state/${failed[0]}.log): ssh $user@$(hostname) $ts"

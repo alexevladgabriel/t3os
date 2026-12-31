@@ -836,3 +836,59 @@ class NetbirdTests(unittest.TestCase):
             Path(tmp, "netbird-setupkey").unlink(missing_ok=True)
             result = subprocess.run(["sh", "-c", script], text=True, capture_output=True, env={"PATH": os.environ["PATH"]})
             self.assertEqual(result.returncode, 0)  # no key: nothing to do
+
+
+class PrivateOnlyTests(unittest.TestCase):
+    """A VPS (T3OS_PRIVATE_ONLY=1): reachable only over Tailscale or NetBird."""
+
+    RULES = (STICK / "root/etc/t3os/firewall.nft").read_text()
+
+    def test_the_build_needs_a_tailscale_or_netbird_key(self):
+        script, stop, _ = (STICK / "build.sh").read_text().partition("\nfetch_iso\n")
+        self.assertTrue(stop)
+        script += '\necho "private_only=$private_only"'
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("bin", "docs", "README.md", "UPDATING.md"):
+                Path(tmp, name).symlink_to(STICK.parent / name)
+            Path(tmp, "VERSION").write_text(f"version=0.0.1\nstage=alpha\ncommit={'a' * 40}\n")
+            stick = Path(tmp, "stick")
+            stick.mkdir()
+            Path(tmp, "nb").write_text("ABCD-1234\n")
+            env = {"HOME": tmp, "T3OS_USER": "example", "T3OS_TIMEZONE": "UTC", "T3OS_PRIVATE_ONLY": "1"}
+            run = lambda **more: subprocess.run(["bash", "-c", script], cwd=stick, text=True, capture_output=True, env={**env, **more})
+            self.assertIn("nobody can reach the PC", run().stderr)
+            self.assertEqual(run(NB_SETUP_KEY_FILE=str(Path(tmp, "nb"))).stdout.strip(), "private_only=1")
+            self.assertEqual(run(T3OS_PRIVATE_ONLY="0").stdout.strip(), "private_only=0")
+
+    def test_late_trusts_no_private_network_on_a_vps(self):
+        late = (STICK / "late.sh").read_text()
+        command = re.search(r"sed -E ('/\^  set private\[46\] [^']*')", late).group(1)
+        out = subprocess.run(["sh", "-c", f"sed -E {command}"], input=self.RULES, text=True, capture_output=True).stdout
+        self.assertRegex(out, r"(?m)^  set private4 \{ type ipv4_addr; flags interval;? \}")
+        self.assertRegex(out, r"(?m)^  set private6 \{ type ipv6_addr; flags interval;? \}")
+        self.assertIn("elements = { 22 }", out)  # SSH stays open until the PC joined
+        self.assertEqual(out.count("\n"), self.RULES.count("\n"))
+
+    def test_ssh_from_the_internet_closes_only_after_the_join(self):
+        close = (STICK / "root/usr/local/sbin/t3os-close-public").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            rules, settings, log = Path(tmp, "firewall.nft"), Path(tmp, "settings"), Path(tmp, "log")
+            script = close.replace("/etc/t3os/settings", str(settings))
+            mocks = (f'tailscale() {{ [ -n "$ts" ] && echo "$ts"; }}\nnetbird() {{ [ -n "$nb" ] && echo "{{\\"netbirdIp\\": \\"$nb\\"}}"; }}\n'
+                     f'systemctl() {{ echo "systemctl $*" >>"{log}"; }}\nlogger() {{ :; }}\n')
+            for private, ts, nb, closed in (("0", "203.0.113.5", "", False), ("1", "", "", False),
+                                            ("1", "203.0.113.5", "", True), ("1", "", "203.0.113.9/16", True)):
+                with self.subTest(private=private, ts=ts, nb=nb):
+                    rules.write_text(self.RULES)
+                    settings.write_text(f"T3OS_USER=sam\nT3OS_PRIVATE_ONLY={private}\n")
+                    log.write_text("")
+                    result = subprocess.run(["sh", "-c", mocks + script], text=True, capture_output=True,
+                                            env={"PATH": os.environ["PATH"], "T3OS_FIREWALL": str(rules), "ts": ts, "nb": nb})
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    out = rules.read_text()
+                    self.assertEqual("elements = { 22 }" not in out, closed)
+                    self.assertEqual("reload t3os-firewall" in log.read_text(), closed)
+                    self.assertIn("elements = { 41641, 51820 }", out)  # Tailscale and NetBird still connect directly
+                    if closed:  # a second run changes nothing
+                        subprocess.run(["sh", "-c", mocks + script], env={"PATH": os.environ["PATH"], "T3OS_FIREWALL": str(rules), "ts": ts, "nb": nb})
+                        self.assertEqual(rules.read_text(), out)

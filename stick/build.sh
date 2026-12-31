@@ -30,6 +30,9 @@
 #                                 works too. Tailscale and NetBird can both be set.
 #   NB_MANAGEMENT_URL             a self-hosted NetBird, such as https://netbird.example.com
 #                                 (default: NetBird's own service)
+#   T3OS_PRIVATE_ONLY             1: for a VPS. Reachable only over Tailscale or NetBird: the
+#                                 firewall trusts no private network, and SSH from the internet
+#                                 closes once the PC joined. Needs TS_AUTHKEY_FILE or NB_SETUP_KEY_FILE.
 #   T3OS_HOME                     where the box SSH host key lives (default
 #                                 ~/.config/t3os). Every box from this machine
 #                                 gets that one key, so `find.sh` can tell a
@@ -166,7 +169,7 @@ allowed = {
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
-    "NB_SETUP_KEY_FILE", "NB_SETUP_KEY", "NB_MANAGEMENT_URL",
+    "NB_SETUP_KEY_FILE", "NB_SETUP_KEY", "NB_MANAGEMENT_URL", "T3OS_PRIVATE_ONLY",
 }
 # Two ways to give the same setting: one in the environment also wins over the other in the file.
 pairs = [("SSH_KEYS_FILE", "GITHUB_USER"), ("T3OS_HOSTNAME", "T3OS_HOSTNAME_PREFIX"),
@@ -259,6 +262,9 @@ fi
 [[ -z ${NB_MANAGEMENT_URL:-} || $NB_MANAGEMENT_URL =~ ^https?://[^[:space:]]+$ ]] ||
   fail "NB_MANAGEMENT_URL must be an address such as https://netbird.example.com"
 [[ -z ${NB_MANAGEMENT_URL:-} || -n ${NB_SETUP_KEY:-} ]] || fail "NB_MANAGEMENT_URL needs NB_SETUP_KEY_FILE too"
+private_only=$([[ ${T3OS_PRIVATE_ONLY:-0} == 1 ]] && echo 1 || echo 0)
+[[ $private_only == 0 || -n ${TS_AUTHKEY:-} || -n ${NB_SETUP_KEY:-} ]] ||
+  fail "T3OS_PRIVATE_ONLY needs TS_AUTHKEY_FILE or NB_SETUP_KEY_FILE, or nobody can reach the PC"
 
 fetch_iso
 fetch_layer
@@ -324,6 +330,7 @@ cp "$keys/ssh_host_ed25519_key" "$keys/ssh_host_ed25519_key.pub" "$stage/t3os/"
   echo "T3OS_HOSTNAME_PREFIX=$prefix"
   echo "T3CODE_CHANNEL=$channel"
   echo "T3OS_INSTALL_PING=$ping"
+  echo "T3OS_PRIVATE_ONLY=$private_only"
   echo "T3OS_LOCK_PASSWORD=$([[ -n ${T3OS_PASSWORD_HASH:-} ]] && echo 0 || echo 1)"
 } >"$stage/t3os/settings"
 # Any valid hash when there is none: late.sh locks the password then.

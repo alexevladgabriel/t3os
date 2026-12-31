@@ -56,20 +56,51 @@ $(for disk in $names; do describe "$disk"; done)" \
     "Start the installer again. Press the down arrow within 5 seconds, and pick ERASE."
 }
 
+# A whole-disk filesystem can have no partitions. Check both the device
+# tree and the signatures. A failed probe counts as data.
+has_data() {
+  children=$(lsblk -nro NAME "/dev/$1")
+  signatures=$(wipefs --no-act --noheadings --output TYPE "/dev/$1") || signatures=unreadable
+  [ "$children" != "$1" ] || [ -n "$signatures" ]
+}
+contents() { # what is on a disk, in a few words. Reads the udev database, mounts nothing.
+  types=$(lsblk -nro FSTYPE "/dev/$1" 2>/dev/null | awk 'NF && !seen[$0]++ {
+    if ($0 == "ntfs" || $0 == "BitLocker") $0 = $0 " (Windows)"; else if ($0 == "LVM2_member") $0 = "LVM (Linux)"
+    printf "%s%s", sep, $0; sep = ", " }') || types=
+  [ "$signatures" != unreadable ] || types="cannot read it"
+  echo "${types:-partitions}"
+}
+# The user picks the disk on the t3os screen. Empty when there is no keyboard or they stop.
+# screen.sh asks for the word ERASE before it names a disk with data, and adds " erase".
+# Check that here too, so that nothing else can turn a choice into an erase.
+choose() {
+  list=$(echo "$disks" | while read -r _ size disk; do
+    [ "$size" -ge 30000000000 ] || continue
+    if has_data "$disk"; then data=1 what="has data: $(contents "$disk")"; else data=0 what=empty; fi
+    printf '%s\t%s\t%s  %s  %s\n' "$disk" "$data" "$disk" "$(lsblk -dno SIZE,MODEL "/dev/$disk" | LC_ALL=C tr -cd ' -~\n' | awk '{ $1 = $1; print }')" "$what"
+  done)
+  answer=$(sh /cdrom/t3os/screen.sh choose "$list") || answer=
+  [ -n "$answer" ] || return 1
+  chosen=${answer% erase}
+  data=$(printf '%s\n' "$list" | awk -F '\t' -v disk="$chosen" '$1 == disk { print $2 }')
+  [ -n "$data" ] || stop BAD-CHOICE "THE INSTALLER GOT A DISK THAT WAS NOT ON THE LIST" \
+    "The screen named \"$chosen\"." "Press Ctrl+Alt+Del, and try again."
+  [ "$data" = 0 ] || [ "$answer" = "$chosen erase" ] || stop BAD-CHOICE "THE ERASE WAS NOT CONFIRMED" \
+    "$(describe "$chosen") has data, and the word ERASE did not come with the choice." "Press Ctrl+Alt+Del, and try again."
+  target=$chosen
+}
+
 if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
-  # A whole-disk filesystem can have no partitions. Check both the device
-  # tree and the signatures. A failed probe must stop the unattended install.
   for disk in $names; do
-    children=$(lsblk -nro NAME "/dev/$disk")
-    signatures=$(wipefs --no-act --noheadings --output TYPE "/dev/$disk") || signatures=unreadable
-    [ "$children" != "$disk" ] || [ -n "$signatures" ] || continue
+    has_data "$disk" || continue
+    ! choose || break
     [ "$names" = "$target" ] || several DISKS-NOT-EMPTY "THIS PC HAS SEVERAL DISKS, AND ONE HAS DATA ON IT"
     stop DISK-NOT-EMPTY "THIS PC ALREADY HAS DATA ON ITS DISK" "$(describe "$disk") is not empty." \
       "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del." \
       "If you want to delete everything on this disk and install t3os: press Ctrl+Alt+Del. At the menu, press the down arrow within 5 seconds, and pick ERASE."
   done
 elif [ "$names" != "$target" ]; then
-  several SEVERAL-DISKS "THIS PC HAS MORE THAN ONE INTERNAL DISK"
+  choose || several SEVERAL-DISKS "THIS PC HAS MORE THAN ONE INTERNAL DISK"
 fi
 
 # Without room in the firmware for a boot entry, GRUB stops the install, and by then the disk is

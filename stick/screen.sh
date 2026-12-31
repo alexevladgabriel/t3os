@@ -75,8 +75,82 @@ detail() {
   fi
 }
 
+# Lets the user pick the disk with the keyboard of the PC. $1 has one line for each disk:
+# <name> TAB <1 if it has data> TAB <what to show>. Prints the name, with " erase" when the disk
+# has data and the user typed ERASE. Prints nothing and fails when they stop or there is no
+# keyboard. KEYS is for tests.
+choose() {
+  list=$1
+  exec 3<"${KEYS:-$tty}" || return 1
+  count=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
+  row=$(printf '%s\n' "$list" | awk -F '\t' '$2 == 0 { print NR; exit }')
+  row=${row:-1}
+  saved=$(stty -g <&3 2>/dev/null) || saved=
+  : >"$run/choosing"
+  trap 'rm -f "$run/choosing"; [ -z "$saved" ] || stty "$saved" <&3 2>/dev/null' EXIT
+  # One key as hex bytes, such as 0a for Enter. Empty at the end of the input. On a real
+  # terminal, <min> <tenths> make the bytes after Esc wait only a moment.
+  key() { stty -icanon -echo min "$1" time "$2" <&3 2>/dev/null; dd bs=1 count=1 <&3 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+  others=$(printf '%s\n' "$list" | awk -F '\t' '$2 == 1' | wc -l | tr -d ' ')
+  while :; do
+    {
+      bar "$pink_bar" "CHOOSE THE DISK FOR T3OS"
+      text "t3os erases the disk that you choose. It does not change the other disks."
+      echo
+      printf '%s\n' "$list" | awk -F '\t' -v row="$row" -v on="$pink_bar" -v off="$off" '{
+        line = sprintf("%d  %s", NR, substr($3, 1, 70))
+        if (NR == row) printf "%s> %-74s%s\n", on, line, off; else printf "  %s\n", line }'
+      echo
+      [ "$others" = 0 ] || text "Afterwards the PC starts t3os first. The boot menu of the PC (often F8, F11 or F12) still starts the other systems."
+      text "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del."
+      echo
+      text "Up, Down or a number picks a disk. Enter chooses it. Q stops, and nothing is erased."
+    } | show
+    k=$(key 1 0)
+    case $k in
+    "" | 71 | 51) return 1 ;; # no keyboard, q, Q
+    1b) [ "$(key 0 1)" != 5b ] || case $(key 0 1) in 41) row=$((row - 1)) ;; 42) row=$((row + 1)) ;; esac ;;
+    6b) row=$((row - 1)) ;; # k
+    6a) row=$((row + 1)) ;; # j
+    3[1-9]) [ "${k#3}" -gt "$count" ] || row=${k#3} ;;
+    0a | 0d)
+      line=$(printf '%s\n' "$list" | sed -n "${row}p")
+      disk=${line%%"	"*} rest=${line#*"	"}
+      data=${rest%%"	"*} what=${rest#*"	"}
+      if [ "$data" = 1 ]; then
+        {
+          bar "$red_bar" "THIS ERASES A DISK WITH DATA"
+          text "$what"
+          echo
+          text "Everything on this disk is deleted, and t3os cannot bring it back. Type ERASE in capital letters and press Enter. Press Enter alone to go back."
+          printf '\n  > '
+        } | show
+        stty icanon echo <&3 2>/dev/null || true
+        printf '%s' "${esc}[?25h" >>"$tty" 2>/dev/null || true
+        IFS= read -r answer <&3 || return 1
+        [ "$answer" != ERASE ] || { echo "$disk erase"; return 0; }
+      else
+        {
+          bar "$pink_bar" "INSTALL T3OS ON THIS DISK?"
+          text "$what"
+          echo
+          text "Press Enter to start. Any other key goes back."
+        } | show
+        case $(key 1 0) in
+        "") return 1 ;;
+        0a | 0d) echo "$disk"; return 0 ;;
+        esac
+      fi
+      ;;
+    esac
+    [ "$row" -ge 1 ] || row=$count
+    [ "$row" -le "$count" ] || row=1
+  done
+}
+
 case ${1:-} in
 detail) detail ;;
+choose) choose "$2" || exit 1 ;;
 step)
   echo "$2" >"$run/step"
   i=0
@@ -109,7 +183,8 @@ step)
   (
     while [ ! -e "$run/stopped" ] && [ "$(cat "$run/step")" != 4 ]; do
       now=$(($(cut -d. -f1 /proc/uptime) - start))
-      printf '%s' "${esc}[5;60H$pink_bar$(printf '%3d min %2d s' $((now / 60)) $((now % 60)))$off" >"$tty"
+      [ -e "$run/choosing" ] ||
+        printf '%s' "${esc}[5;60H$pink_bar$(printf '%3d min %2d s' $((now / 60)) $((now % 60)))$off" >"$tty"
       if [ "$(cat "$run/step")" = 2 ] && [ $((now % 2)) = 0 ]; then
         text=$(detail)
         [ "$(cat "$run/step")" != 2 ] || [ -e "$run/stopped" ] ||
@@ -148,7 +223,7 @@ ${reason:-No error text. The log has the details.}" \
     "Does it stop here again? Give a photo of this screen to your agent, or open an issue: github.com/pingdotgg/t3os/issues"
   ;;
 *)
-  echo "usage: screen.sh step N | stop CODE TITLE TEXT [DO]... | failed" >&2
+  echo "usage: screen.sh step N | stop CODE TITLE TEXT [DO]... | failed | choose LIST" >&2
   exit 2
   ;;
 esac

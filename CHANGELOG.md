@@ -19,6 +19,22 @@ the diff does not: why, when to skip it, what it closes, and how to see that it 
 "New installs only" lists changes that an installed box cannot get, such as the disk
 layout.
 
+## Unreleased
+
+**The installer asks which disk.** When a disk has data, the installer lists the
+internal disks with what is on them, and you pick one with the arrow keys or a number.
+A disk with data needs the word ERASE. The other disks stay as they are, so t3os can
+live on its own disk next to Windows. Without a keyboard, or after Q, it stops as
+before and erases nothing.
+
+### On a box you already have
+
+Nothing.
+
+### New installs only
+
+- The disk menu, in `stick/early.sh` and `stick/screen.sh`.
+
 ## v0.0.9
 
 A large release with fixes for agent screens, Ubuntu updates, second accounts, VMs and the

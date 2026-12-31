@@ -14,7 +14,7 @@ from pathlib import Path
 STICK = Path(__file__).resolve().parents[1] / "stick"
 GUARD = (STICK / "early.sh").read_text().replace("/proc/cmdline", "/dev/stdin") \
     .replace("/autoinstall.yaml", '"$answers"').replace("/sys/block", "$sys").replace("/sys/dev/block", "$sys/dev/block") \
-    .replace("sh /cdrom/t3os/screen.sh", ":").replace("/run/t3os/disk", "$sys/disk")
+    .replace("sh /cdrom/t3os/screen.sh choose", "pick").replace("sh /cdrom/t3os/screen.sh", ":").replace("/run/t3os/disk", "$sys/disk")
 # $full is the disk with data, and $layout says what is on it.
 PROBES = r"""
 udevadm() { :; }
@@ -24,9 +24,12 @@ lsblk() {
         "-dno SIZE,MODEL") echo "  1T Disk" ;;
         "-dbnro NAME,TYPE,SIZE,ROTA,TRAN") echo "$disks" ;;
         "-nro NAME") echo "${3#/dev/}"; if [ "$3 $layout" = "/dev/$full partitions" ]; then echo "${full}1"; fi ;;
+        "-nro FSTYPE") [ "$3 $layout" = "/dev/$full partitions" ] && printf '\nvfat\nntfs\nntfs\n' ;;
         *) exit 2 ;;
     esac
 }
+# The disk menu on the screen: keeps the list that it got, and answers with $choice.
+pick() { printf '%s\n' "$1" >"$sys/list"; printf '%s' "$choice"; [ -n "$choice" ]; }
 stat() { echo "${room:-1000 1000000}"; }  # total and free bytes of the firmware
 mountpoint() { [ -n "$room" ]; }
 mount() { [ "$*" = "-o remount,ro /sys/firmware/efi/efivars" ] && [ "$room" != "262044 1" ] && : >"$sys/read-only"; }
@@ -45,7 +48,8 @@ USB_SSD = "sdd disk 2000000000000 0 usb"
 
 
 class DiskGuardTests(unittest.TestCase):
-    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK, room=""):
+    def install(self, *disks, flag="t3os.auto", full="", layout="partitions", boot="8:1", stick=STICK_DISK, room="",
+                choice="", menu=None):
         """The disk that early.sh gives to the installer, or its message when it stops."""
         with tempfile.TemporaryDirectory() as tmp:
             config = Path(tmp, "autoinstall.yaml")
@@ -65,7 +69,10 @@ class DiskGuardTests(unittest.TestCase):
             result = subprocess.run(
                 ["sh", "-c", PROBES + GUARD], input=f"autoinstall {flag} ---\n", text=True, capture_output=True,
                 env={"disks": "\n".join((stick, *disks)), "full": full, "layout": layout, "boot": boot,
-                     "answers": str(config), "sys": tmp, "room": room, "PATH": os.environ["PATH"]})
+                     "answers": str(config), "sys": tmp, "room": room, "choice": choice, "PATH": os.environ["PATH"]})
+            if menu is not None:
+                listed = Path(tmp, "list")
+                menu.append(listed.read_text() if listed.exists() else None)
             before, after = (path.read_text() for path in (STICK / "autoinstall.yaml", config))
             if result.returncode:
                 self.assertEqual(after, before, "stopped, but the installer has a disk")
@@ -136,6 +143,34 @@ class DiskGuardTests(unittest.TestCase):
 
     def test_data_on_a_usb_drive_does_not_stop_the_install(self):
         self.assertEqual(self.install(NVME, USB_SSD, full="sdd"), "nvme0n1")
+
+    def test_with_data_on_a_disk_the_user_chooses_and_must_confirm_an_erase(self):
+        # A PC with Windows on the larger SSD, which the installer would take by itself.
+        windows, empty = "nvme1n1 disk 2000000000000 0 nvme", "nvme0n1 disk 1000000000000 0 nvme"
+        disks = (empty, windows, HARD_DISK, USB_SSD, "sdg disk 16000000000 0 sata")
+        for flag in ("t3os.auto", "t3os.erase"):
+            with self.subTest(flag=flag):
+                menu = []
+                self.assertEqual(self.install(*disks, full="nvme1n1", flag=flag, choice="nvme0n1", menu=menu), "nvme0n1")
+                self.assertEqual(self.install(*disks, full="nvme1n1", flag=flag, choice="nvme1n1 erase"), "nvme1n1")
+                self.assertIn("BAD-CHOICE: ", self.install(*disks, full="nvme1n1", flag=flag, choice="nvme1n1"))
+                for other in ("sda", "sdd", "sdg", "nvme9n1", "nvme0n1 nvme1n1", ""):  # stick, USB, too small, unknown
+                    self.assertNotIn(self.install(*disks, full="nvme1n1", flag=flag, choice=other),
+                                     ("nvme0n1", "nvme1n1", "sdc", "sdd", "sdg"))
+                # Only internal disks that are large enough, the best first, and what is on each one.
+                self.assertEqual(menu[0].splitlines(), [
+                    "nvme1n1\t1\tnvme1n1  1T Disk  has data: vfat, ntfs (Windows)",
+                    "nvme0n1\t0\tnvme0n1  1T Disk  empty",
+                    "sdc\t0\tsdc  1T Disk  empty"])
+        # Without a choice (no keyboard, or Q), it stops as before.
+        self.assertIn("DISKS-NOT-EMPTY: ", self.install(*disks, full="nvme1n1"))
+        self.assertIn("DISK-NOT-EMPTY: ", self.install(NVME, full="nvme0n1"))
+        self.assertIn("cannot read it", (lambda m: self.install(empty, windows, full="nvme1n1", layout="unreadable",
+                                                                 choice="nvme0n1", menu=m) and m[0])([]))
+        # Empty disks need no menu.
+        menu = []
+        self.assertEqual(self.install(empty, HARD_DISK, menu=menu), "nvme0n1")
+        self.assertEqual(menu, [None])
 
 
 class ScreenTests(unittest.TestCase):
@@ -245,6 +280,62 @@ esac
                 self.assertLessEqual(max(map(len, text.splitlines())), 80)
                 self.assertIn("Install Ubuntu on /dev/nvme0n1 (931.5G ", text)
         self.assertIn("1TB with He...\n", self.draw(("step", "2"), disk="/dev/nvme0n1 (931.5G Example NVMe SSD 1TB with Heat Sink)"))
+
+    ROWS = ("nvme1n1\t1\tnvme1n1  931.5G WD Blue SN550  has data: vfat, ntfs (Windows)\n"
+            "nvme0n1\t0\tnvme0n1  931.5G KINGSTON SA2000M81000G  empty\n"
+            "sdc\t0\tsdc  931.5G Disk  empty")
+
+    def choose(self, keys, rows=ROWS, shell="sh"):
+        """What `screen.sh choose` prints when the keyboard sends these bytes, its exit code, and the screen."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "keys").write_bytes(keys)
+            env = {"PATH": os.environ["PATH"], "TERMINAL": str(tmp / "tty"), "STATE": str(tmp), "KEYS": str(tmp / "keys")}
+            result = subprocess.run([shell, str(STICK / "screen.sh"), "choose", rows], env=env, capture_output=True, text=True)
+            self.assertFalse((tmp / "choosing").exists(), "the clock stays off")
+            screen = (tmp / "tty").read_text() if (tmp / "tty").exists() else ""
+            return result.returncode, result.stdout, re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", screen)
+
+    def test_the_disk_menu_starts_on_an_empty_disk_and_asks_for_erase_on_one_with_data(self):
+        shells = ["sh"] + (["dash"] if shutil.which("dash") else [])
+        cases = {
+            b"\n\n": (0, "nvme0n1\n"),                 # the first empty disk, then Enter to start
+            b"\x1b[B\n\n": (0, "sdc\n"),               # Down
+            b"\x1b[B\x1b[B\x1b[B\n\n": (0, "nvme0n1\n"),  # around the end and back
+            b"j\n\n": (0, "sdc\n"),
+            b"9\n\n": (0, "nvme0n1\n"),                # no disk 9
+            b"1\nERASE\n": (0, "nvme1n1 erase\n"),
+            b"\x1b[A\nERASE\n": (0, "nvme1n1 erase\n"),  # Up
+            b"1\nerase\n": (1, ""),                    # only the exact word, then no more keys
+            b"1\n\n2\n\n": (0, "nvme0n1\n"),           # Enter alone goes back
+            b"\nx": (1, ""),                           # another key goes back
+            b"q": (1, ""), b"Q\n\n": (1, ""), b"": (1, ""),
+        }
+        for shell in shells:
+            for keys, expected in cases.items():
+                with self.subTest(shell=shell, keys=keys):
+                    self.assertEqual(self.choose(keys, shell=shell)[:2], expected)
+
+    def test_the_disk_menu_says_what_each_disk_holds_and_what_happens(self):
+        _, _, screen = self.choose(b"q")  # each screen replaces the one before
+        self.assertLessEqual(max(map(len, screen.splitlines())), 80)
+        screen = re.sub(r"\s*\n\s*", " ", screen)  # the text wraps
+        for text in ("CHOOSE THE DISK FOR T3OS", "It does not change the other disks.",
+                     "1  nvme1n1  931.5G WD Blue SN550  has data: vfat, ntfs (Windows) >",
+                     "> 2  nvme0n1  931.5G KINGSTON SA2000M81000G  empty", "starts t3os first",
+                     "Q stops, and nothing is erased."):
+            self.assertIn(text, screen)
+        _, _, screen = self.choose(b"\n")
+        self.assertIn("INSTALL T3OS ON THIS DISK?", screen)
+        self.assertIn("nvme0n1  931.5G KINGSTON SA2000M81000G  empty", screen)
+        _, _, screen = self.choose(b"1\n")
+        self.assertIn("THIS ERASES A DISK WITH DATA", screen)
+        self.assertIn("Type ERASE in capital letters", re.sub(r"\s*\n\s*", " ", screen))
+        _, _, screen = self.choose(b"q", rows=self.ROWS.replace("\t1\t", "\t0\t"))
+        self.assertNotIn("starts t3os first", screen)  # nothing else to start
+        long = "nvme0n1\t1\tnvme0n1  931.5G " + "Example NVMe SSD 1TB with Heat Sink " * 4
+        for keys in (b"q", b"\n"):
+            self.assertLessEqual(max(map(len, self.choose(keys, rows=long)[2].splitlines())), 80)
 
 
 class StageTests(unittest.TestCase):

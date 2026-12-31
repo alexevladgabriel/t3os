@@ -90,7 +90,7 @@ class StampTests(unittest.TestCase):
         self.assertIn(f"{name} ({self.commit[:7]})", out)
         self.assertEqual(line["build"], (cache / "stage/t3os/build-id").read_text().strip())
         menu = re.findall('^menuentry "(.*)"', (cache / "stage/grub.cfg").read_text(), re.M)
-        self.assertEqual(menu[0], f"Install t3os on an empty disk ({name}, {self.commit[:7]})")
+        self.assertEqual(menu[0], f"Install t3os, asks before erasing ({name}, {self.commit[:7]})")
         self.assertTrue(all(len(entry) < 78 for entry in menu), menu)
 
     def test_either_variable_turns_the_install_ping_off(self):

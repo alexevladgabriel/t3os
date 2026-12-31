@@ -10,9 +10,12 @@ This page is the reference for people who want to know or change how it works.
    [package layer](#package-layer) and checks them. It adds your settings and the files
    in `root/`. The result is `.cache/t3os-<version>-<commit>.iso`.
 2. `flash.sh` writes the ISO to a USB drive and compares every byte.
-3. The PC starts from the drive. `early.sh` picks the disk. It stops the install if an
-   internal disk has partitions or a file system. Only the menu entry with ERASE skips
-   this check, and it stops when there is more than one internal disk.
+3. The PC starts from the drive. `early.sh` picks the disk. When an internal disk has
+   partitions or a file system, it shows the disks on the screen (`screen.sh choose`),
+   and the user picks one with the arrow keys or a number. A disk with data needs the
+   word ERASE. The other disks stay as they are. Without a keyboard, or after Q, it stops
+   and erases nothing. The menu entry with ERASE erases the one internal disk without a
+   question, and shows the disks when there is more than one.
 4. Ubuntu's own installer runs without network, with `autoinstall.yaml`. Then
    `late.sh` copies `root/` into the new system.
 5. At the first start, `t3os-firstboot` sets up storage, the name, Tailscale,
@@ -264,8 +267,8 @@ tests need no VM: `python3 -m unittest discover tests`.
 | `github.sh` | your computer | Gives the PC its own GitHub login, which you approve in the browser. Adds a GitHub SSH key, sets your Git name and optional signing. It needs `gh` |
 | `grub.cfg` | stick | The boot menu |
 | `autoinstall.yaml` | installer | Answers for Ubuntu's installer. `build.sh` fills in the user and time zone |
-| `early.sh` | installer, start | Picks the disk. Stops when an internal disk is not empty |
-| `screen.sh` | installer | Draws the installer's screen: the steps, live copy progress, and one clear message with a code when it stops or breaks |
+| `early.sh` | installer, start | Picks the disk. Asks on the screen when an internal disk is not empty |
+| `screen.sh` | installer | Draws the installer's screen: the steps, live copy progress, the disk menu, and one clear message with a code when it stops or breaks |
 | `late.sh` | installer, end | Copies `root/`, the settings and the SSH keys, and the kernel when there is no package layer. Sets up `sudo` and the network |
 | `install-linux-user.sh` | first boot | Dev tools in the home folder |
 | `root/` | the PC | All files that t3os adds to Ubuntu |

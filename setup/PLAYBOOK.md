@@ -348,9 +348,10 @@ drive in place until checking finishes.
 Save the build ID from section 8. Before power-on, start `wait.sh` (section 10).
 The installer takes
 the largest internal SSD of 60 GB or more, or else the largest internal disk. It
-never takes a USB drive. That may not be the disk with the old system. ERASE
-stops when the box has more than one internal disk. Have the user disconnect the
-disks that they want to keep, or turn them off in the firmware setup. Before
+never takes a USB drive. When a disk has data, the box's screen lists the disks, and
+the user picks one with the arrow keys. A disk with data needs the word ERASE. The
+other disks stay as they are, so a PC can keep Windows on another disk. Then tell
+the user that the PC starts t3os first, and that its boot menu starts Windows. Before
 anyone connects a disk with an older Ubuntu again, read
 [this catch](../README.md#the-pc-does-not-start-with-a-disk-from-an-older-ubuntu).
 
@@ -369,13 +370,13 @@ Guide the user one step at a time:
    Dell, Lenovo, Acer, Framework, Gigabyte F12. HP F9. ASUS F8 or Esc.
    MSI, ASRock F11. Intel NUC F10. Minisforum, GMKtec, Beelink F7. Intel Mac:
    hold Option (not tested). Secure Boot can stay on.
-3. If the PC had a system before, have them press a key during the 5 second countdown and
-   pick ERASE. The plan covers that. Without a key press, the installer installs only on an
-   empty disk. On any other disk it stops, names the disk and erases nothing. Then they
-   restart and pick ERASE.
+3. If a disk has data, the screen lists the disks. Have them pick the disk from the plan
+   with the arrow keys and press Enter, and type ERASE if that disk has data. Ask for a
+   photo of the list if you are not sure which one it is. Q stops and erases nothing.
 4. The install takes about 5 minutes, with no network. The box then reboots.
    Have them pull the drive then. If it stays in, the box does not install again,
-   but a box that starts USB drives first stops with the yellow `DISK-NOT-EMPTY`.
+   but a box that starts USB drives first shows the disk list again. Then they remove
+   the drive and press Ctrl+Alt+Del.
 5. First boot usually takes 5 to 15 minutes (10 to 30 without the package layer)
    and resumes after a power cut. The screen shows each step and ends with SSH
    details. If a step stalls over 15 minutes, check its log over SSH or ask for

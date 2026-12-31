@@ -90,7 +90,34 @@ choose() {
   target=$chosen
 }
 
+# An empty disk next to disks with data, such as Windows on another disk, needs no question:
+# installing there erases nothing. Not when a disk with data looks like Linux (an older
+# Ubuntu, or t3os itself: a USB drive left in after the install would install again) or
+# cannot be read. Then the user chooses on the screen.
+LINUX='LVM2_member|ext[234]|xfs|btrfs|swap|crypto_LUKS'
+empty_disk() { # the best internal disk of 30 GB or more without data, or nothing
+  echo "$disks" | while read -r _ size disk; do
+    [ "$size" -ge 30000000000 ] || continue
+    if ! has_data "$disk"; then echo "$disk" && break; fi
+  done
+}
+only_foreign_data() { # every disk with data can be read and has no Linux file system
+  for disk in $names; do
+    has_data "$disk" || continue
+    [ "$signatures" != unreadable ] || return 1
+    ! { lsblk -nro FSTYPE "/dev/$disk" 2>/dev/null; printf '%s\n' "$signatures"; } | grep -Eqx "$LINUX" || return 1
+  done
+}
+
 if ! grep -Eq '(^| )t3os\.erase( |$)' /proc/cmdline; then
+  kept=$(for disk in $names; do if has_data "$disk"; then describe "$disk"; fi; done)
+  empty=$(empty_disk)
+  if [ -n "$kept" ] && [ -n "$empty" ] && only_foreign_data; then
+    target=$empty
+    echo "t3os: $(describe "$target") is empty, so t3os goes there without a question. These keep their data:"
+    printf '%s\n' "$kept" | sed 's/^/t3os:   /'
+    names=$target # nothing below asks again
+  fi
   for disk in $names; do
     has_data "$disk" || continue
     ! choose || break

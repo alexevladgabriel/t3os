@@ -348,8 +348,9 @@ drive in place until checking finishes.
 Save the build ID from section 8. Before power-on, start `wait.sh` (section 10).
 The installer takes
 the largest internal SSD of 60 GB or more, or else the largest internal disk. It
-never takes a USB drive. When a disk has data, the box's screen lists the disks, and
-the user picks one with the arrow keys. A disk with data needs the word ERASE. The
+never takes a USB drive. When a disk has data and another one is empty (Windows on its own
+disk, say), it installs onto the empty one without a question. With Linux on a disk with data,
+or no empty disk, the box's screen lists the disks, and the user picks one with the arrow keys. A disk with data needs the word ERASE. The
 other disks stay as they are, so a PC can keep Windows on another disk. Then tell
 the user that the PC starts t3os first, and that its boot menu starts Windows. Before
 anyone connects a disk with an older Ubuntu again, read

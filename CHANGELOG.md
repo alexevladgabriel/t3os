@@ -36,6 +36,11 @@ interface `wt0` like `tailscale0`, and lets in WireGuard on UDP 51820.
 kernel line, as t3os-installer's `serve` does it), its screen speaks of the network cable,
 not of a USB drive to leave in or take out.
 
+**An empty disk next to Windows needs no question.** When one internal disk is empty and the
+others have data that is not Linux (Windows, say), t3os installs onto the empty one by itself:
+that erases nothing. With Linux on a disk with data (an older Ubuntu, or t3os itself after the
+install), a disk that cannot be read, or no empty disk, the disk menu asks as before.
+
 ### On a box you already have
 
 **firewall-netbird: the firewall trusts NetBird**

@@ -105,8 +105,9 @@ It asks for the password of your computer. Wait for `wrote and verified`.
 3. Plug in the stick and the Ethernet cable. Turn the PC on.
 4. Open the boot menu and choose the USB drive. The key is often F7, F11 or F12.
    A PC with an empty disk usually starts the stick by itself.
-5. If the disks are empty, the install starts after 5 seconds. If a disk has data, the
-   screen lists the disks and what is on them. Pick the disk for t3os with the arrow
+5. If a disk is empty, the install starts after 5 seconds and uses it, also when another disk
+   has Windows. If no disk is empty (or one has Linux), the screen lists the disks and what is
+   on them. Pick the disk for t3os with the arrow
    keys and press Enter. A disk with data needs the word ERASE. The other disks stay
    as they are, so Windows can keep its own disk.
 6. The PC installs for about 5 minutes and restarts. Take out the stick when the screen

@@ -10,8 +10,10 @@ This page is the reference for people who want to know or change how it works.
    [package layer](#package-layer) and checks them. It adds your settings and the files
    in `root/`. The result is `.cache/t3os-<version>-<commit>.iso`.
 2. `flash.sh` writes the ISO to a USB drive and compares every byte.
-3. The PC starts from the drive. `early.sh` picks the disk. When an internal disk has
-   partitions or a file system, it shows the disks on the screen (`screen.sh choose`),
+3. The PC starts from the drive. `early.sh` picks the disk. When an internal disk has data
+   and another one is empty, t3os goes onto the empty one without a question, unless a disk
+   with data has Linux on it (an older Ubuntu, or t3os after the install) or cannot be read.
+   In those cases, and when no disk is empty, it shows the disks on the screen (`screen.sh choose`),
    and the user picks one with the arrow keys or a number. A disk with data needs the
    word ERASE. The other disks stay as they are. Without a keyboard, or after Q, it stops
    and erases nothing. The menu entry with ERASE erases the one internal disk without a

@@ -124,8 +124,9 @@ Ultra) and two servers run versions from before 0.0.1.
   server that an agent starts. [Open a port or turn it off](docs/security.md#the-firewall)
 - **No disk encryption.** Whoever takes the PC can read the logins on it.
 - **One disk for t3os.** With empty disks, the installer picks the largest internal SSD
-  of 60 GB or more, or else the largest internal disk. When a disk has data, it shows
-  the disks with what is on them, and you pick one with the arrow keys. A disk with data
+  of 60 GB or more, or else the largest internal disk. When a disk has data and another one is
+  empty, it takes the empty one. Otherwise it shows the disks with what is on them, and you
+  pick one with the arrow keys. A disk with data
   needs the word ERASE. It never picks a USB drive, and it does not change the other
   disks, so Windows can stay on its own disk. Afterwards the PC starts t3os first; its
   boot menu starts the others. A disk with an older Ubuntu is a problem: read

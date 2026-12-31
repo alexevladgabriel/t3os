@@ -23,8 +23,13 @@ lsblk() {
     case "$1 $2" in
         "-dno SIZE,MODEL") echo "  1T Disk" ;;
         "-dbnro NAME,TYPE,SIZE,ROTA,TRAN") echo "$disks" ;;
-        "-nro NAME") echo "${3#/dev/}"; if [ "$3 $layout" = "/dev/$full partitions" ]; then echo "${full}1"; fi ;;
-        "-nro FSTYPE") [ "$3 $layout" = "/dev/$full partitions" ] && printf '\nvfat\nntfs\nntfs\n' ;;
+        "-nro NAME") echo "${3#/dev/}"; case "$3 $layout" in "/dev/$full partitions" | "/dev/$full linux") echo "${full}1" ;; esac ;;
+        "-nro FSTYPE") case "$3 $layout" in
+            "/dev/$full partitions") printf '\nvfat\nntfs\nntfs\n' ;;  # Windows
+            "/dev/$full linux") printf '\nvfat\next4\nLVM2_member\n' ;;  # an older Ubuntu, or t3os
+            "/dev/$full filesystem") echo xfs ;;
+            *) return 1 ;;
+        esac ;;
         *) exit 2 ;;
     esac
 }
@@ -89,12 +94,21 @@ class DiskGuardTests(unittest.TestCase):
             self.assertEqual(self.install(NVME, room=room), "nvme0n1 without a boot entry")
         self.assertIn("NO-BOOT-ENTRY", self.install(NVME, room="262044 1"))  # cannot be read-only
 
-    def test_unattended_install_requires_blank_disks(self):
+    def test_an_empty_disk_next_to_windows_installs_without_a_question(self):
         self.assertEqual(self.install(NVME), "nvme0n1")
-        for layout in ("partitions", "filesystem", "unreadable"):
-            for full in ("nvme0n1", "sdc"):  # also a disk that the install would not use
+        for full, empty in (("nvme0n1", "sdc"), ("sdc", "nvme0n1")):
+            with self.subTest(full=full):
+                menu = []
+                self.assertEqual(self.install(NVME, HARD_DISK, full=full, layout="partitions", menu=menu), empty)
+                self.assertEqual(menu, [None])  # no question
+        # Linux on a disk (a stick left in after the install), or a disk that cannot be read: ask.
+        for layout in ("linux", "filesystem", "unreadable"):
+            for full in ("nvme0n1", "sdc"):
                 with self.subTest(layout=layout, full=full):
                     self.assertNotIn(self.install(NVME, HARD_DISK, full=full, layout=layout), ("nvme0n1", "sdc"))
+        # No empty disk: a disk with data is never taken without the word ERASE.
+        self.assertIn("DISK-NOT-EMPTY: ", self.install(NVME, full="nvme0n1"))
+        self.assertNotEqual(self.install(NVME, "sdc disk 4000000000 1 sata", full="nvme0n1"), "sdc")  # too small
 
     def test_never_takes_the_drive_that_it_runs_from(self):
         # Not every stick says that it is USB. Here it is also the largest SSD.
@@ -122,7 +136,7 @@ class DiskGuardTests(unittest.TestCase):
 
     def test_erase_stops_and_names_the_disks_when_there_is_more_than_one(self):
         for flag in ("t3os.auto", "t3os.erase"):
-            message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)
+            message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", layout="linux", flag=flag)
             self.assertIn({"t3os.auto": "DISKS-NOT-EMPTY: ", "t3os.erase": "SEVERAL-DISKS: "}[flag], message)
             self.assertIn("/dev/nvme0n1 (1T Disk)\n/dev/sdc (1T Disk)", message)
             self.assertIn("disconnect each disk that you want to keep", message)
@@ -145,25 +159,25 @@ class DiskGuardTests(unittest.TestCase):
         self.assertEqual(self.install(NVME, USB_SSD, full="sdd"), "nvme0n1")
 
     def test_with_data_on_a_disk_the_user_chooses_and_must_confirm_an_erase(self):
-        # A PC with Windows on the larger SSD, which the installer would take by itself.
+        # Linux on the larger SSD, which the installer would take by itself: here it asks.
         windows, empty = "nvme1n1 disk 2000000000000 0 nvme", "nvme0n1 disk 1000000000000 0 nvme"
         disks = (empty, windows, HARD_DISK, USB_SSD, "sdg disk 16000000000 0 sata")
         for flag in ("t3os.auto", "t3os.erase"):
             with self.subTest(flag=flag):
                 menu = []
-                self.assertEqual(self.install(*disks, full="nvme1n1", flag=flag, choice="nvme0n1", menu=menu), "nvme0n1")
-                self.assertEqual(self.install(*disks, full="nvme1n1", flag=flag, choice="nvme1n1 erase"), "nvme1n1")
-                self.assertIn("BAD-CHOICE: ", self.install(*disks, full="nvme1n1", flag=flag, choice="nvme1n1"))
+                self.assertEqual(self.install(*disks, full="nvme1n1", layout="linux", flag=flag, choice="nvme0n1", menu=menu), "nvme0n1")
+                self.assertEqual(self.install(*disks, full="nvme1n1", layout="linux", flag=flag, choice="nvme1n1 erase"), "nvme1n1")
+                self.assertIn("BAD-CHOICE: ", self.install(*disks, full="nvme1n1", layout="linux", flag=flag, choice="nvme1n1"))
                 for other in ("sda", "sdd", "sdg", "nvme9n1", "nvme0n1 nvme1n1", ""):  # stick, USB, too small, unknown
-                    self.assertNotIn(self.install(*disks, full="nvme1n1", flag=flag, choice=other),
+                    self.assertNotIn(self.install(*disks, full="nvme1n1", layout="linux", flag=flag, choice=other),
                                      ("nvme0n1", "nvme1n1", "sdc", "sdd", "sdg"))
                 # Only internal disks that are large enough, the best first, and what is on each one.
                 self.assertEqual(menu[0].splitlines(), [
-                    "nvme1n1\t1\tnvme1n1  1T Disk  has data: vfat, ntfs (Windows)",
+                    "nvme1n1\t1\tnvme1n1  1T Disk  has data: vfat, ext4, LVM (Linux)",
                     "nvme0n1\t0\tnvme0n1  1T Disk  empty",
                     "sdc\t0\tsdc  1T Disk  empty"])
         # Without a choice (no keyboard, or Q), it stops as before.
-        self.assertIn("DISKS-NOT-EMPTY: ", self.install(*disks, full="nvme1n1"))
+        self.assertIn("DISKS-NOT-EMPTY: ", self.install(*disks, full="nvme1n1", layout="linux"))
         self.assertIn("DISK-NOT-EMPTY: ", self.install(NVME, full="nvme0n1"))
         self.assertIn("cannot read it", (lambda m: self.install(empty, windows, full="nvme1n1", layout="unreadable",
                                                                  choice="nvme0n1", menu=m) and m[0])([]))

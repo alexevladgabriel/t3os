@@ -17,7 +17,7 @@ install -d -m 750 "$t/etc/sudoers.d"
 echo "$user ALL=(ALL) NOPASSWD:ALL" >"$t/etc/sudoers.d/90-t3os"
 chmod 440 "$t/etc/sudoers.d/90-t3os"
 chmod 755 "$t/usr/local/sbin/t3os-firstboot" "$t/usr/local/sbin/net-watchdog" "$t/usr/local/sbin/t3os-wifi" \
-  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
+  "$t/usr/local/sbin/t3os-tailscale-join" "$t/usr/local/sbin/t3os-netbird-join" "$t/usr/local/sbin/t3os-kernel-check" "$t/usr/local/sbin/t3os-desktop-setup" "$t/usr/local/bin/t3os-space" \
   "$t/etc/networkd-dispatcher/routable.d/50-t3os-wifi-powersave" "$t/etc/update-motd.d/01-t3os" "$t/usr/local/lib/t3os/release" \
   "$t/usr/local/lib/t3os/console" "$t/usr/local/lib/t3os/panel" "$t/usr/local/bin/google-chrome"
 install -D -m 644 "$src/build-id" "$t/etc/t3os/build-id"
@@ -26,6 +26,10 @@ install -D -m 644 "$src/history.jsonl" "$t/var/lib/t3os/history.jsonl"
 if [ -s "$src/tailscale-authkey" ]; then
   install -D -m 600 "$src/tailscale-authkey" "$t/etc/t3os/tailscale-authkey"
   install -D -m 644 "$src/tailscale-tags" "$t/etc/t3os/tailscale-tags"
+fi
+if [ -s "$src/netbird-setupkey" ]; then
+  install -D -m 600 "$src/netbird-setupkey" "$t/etc/t3os/netbird-setupkey"
+  install -D -m 644 "$src/netbird-management-url" "$t/etc/t3os/netbird-management-url"
 fi
 
 install -d -m 700 "$t/home/$user/.ssh"

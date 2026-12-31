@@ -20,6 +20,7 @@ Never sign in to your email, your bank or your password manager on this PC.
 |---|---|
 | Your home network | SSH, with your key only. The name `t3os.local`. T3 Code, with a pairing code. Each server that listens on all addresses. |
 | Your tailnet | The same, and the agent screens |
+| Your NetBird network | SSH, T3 Code, and each server that listens on all addresses. The agent screens only through `ssh -L` |
 | The internet | SSH, with your key only, and Tailscale's own port. Most home routers block these too. |
 
 - **Agent screens** use VNC. They listen on the PC itself and on your tailnet.
@@ -62,7 +63,7 @@ The stick, the ISO file and the folder `stick/.cache` hold:
 
 - a separate private SSH host key created by t3os so your computer recognizes the PC (not
   your own SSH key; your private keys stay on your computer)
-- your Wi-Fi password and your Tailscale key, if you gave them
+- your Wi-Fi password, your Tailscale key and your NetBird setup key, if you gave them
 - a hash of the password for the PC's own keyboard, if you set `T3OS_PASSWORD_HASH`. It is
   not the password, but whoever has it can try to guess the password.
 
@@ -71,7 +72,7 @@ over it. The same secrets are on the computer that made the stick, in
 `~/.config/t3os/secrets` and `~/t3os/stick/.cache`. If you set the hash in `build.env`, it
 is there too.
 
-**A reusable Tailscale key on a lost stick opens your tailnet.** Whoever finds it can
+**A reusable Tailscale or NetBird key on a lost stick opens that network.** Whoever finds it can
 add a machine, until the key expires or you revoke it. Use a key that works once. If
 you need a reusable key for several PCs, revoke it when they are done. The PC deletes
 its own copy after it has joined.
@@ -145,6 +146,7 @@ T3 Code, Claude Code, Codex and Chrome have their own rules.
 ## If you lose the PC or the stick
 
 1. Remove the PC in the [Tailscale admin console](https://login.tailscale.com/admin/machines)
+   or the NetBird dashboard (Peers), and revoke the setup key there too.
    and revoke the key that you put on the stick.
 2. Delete its SSH keys in your [GitHub settings](https://github.com/settings/keys).
    The title is the name of the PC with a date, or `GitHub CLI`.

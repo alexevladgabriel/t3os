@@ -26,6 +26,10 @@
 #   TS_AUTHKEY_FILE, TS_TAGS      Tailscale: an auth key (tskey-auth-...) or an
 #                                 OAuth client secret (tskey-client-..., needs
 #                                 TS_TAGS, default tag:box). TS_AUTHKEY works too.
+#   NB_SETUP_KEY_FILE             NetBird: a setup key from the NetBird dashboard. NB_SETUP_KEY
+#                                 works too. Tailscale and NetBird can both be set.
+#   NB_MANAGEMENT_URL             a self-hosted NetBird, such as https://netbird.example.com
+#                                 (default: NetBird's own service)
 #   T3OS_HOME                     where the box SSH host key lives (default
 #                                 ~/.config/t3os). Every box from this machine
 #                                 gets that one key, so `find.sh` can tell a
@@ -162,10 +166,11 @@ allowed = {
     "T3OS_HOSTNAME_PREFIX", "T3OS_TIMEZONE", "T3OS_PASSWORD_HASH", "T3CODE_CHANNEL",
     "WIFI_SSID", "WIFI_PASS_FILE", "WIFI_PASS", "TS_AUTHKEY_FILE", "TS_AUTHKEY",
     "TS_TAGS", "T3OS_HOME", "EXTRA_CMDLINE", "T3OS_INSTALL_PING", "DO_NOT_TRACK", "T3OS_LAYER",
+    "NB_SETUP_KEY_FILE", "NB_SETUP_KEY", "NB_MANAGEMENT_URL",
 }
 # Two ways to give the same setting: one in the environment also wins over the other in the file.
 pairs = [("SSH_KEYS_FILE", "GITHUB_USER"), ("T3OS_HOSTNAME", "T3OS_HOSTNAME_PREFIX"),
-         ("WIFI_PASS_FILE", "WIFI_PASS"), ("TS_AUTHKEY_FILE", "TS_AUTHKEY")]
+         ("WIFI_PASS_FILE", "WIFI_PASS"), ("TS_AUTHKEY_FILE", "TS_AUTHKEY"), ("NB_SETUP_KEY_FILE", "NB_SETUP_KEY")]
 other = {a: b for pair in pairs for a, b in (pair, pair[::-1])}
 with open(sys.argv[1]) as f:
     for line_no, line in enumerate(f, 1):
@@ -250,6 +255,10 @@ if [[ -n ${WIFI_SSID:-} && -n ${WIFI_PASS:-} && ! $WIFI_PASS =~ ^[0-9A-Fa-f]{64}
   ((bytes >= 8 && bytes <= 63)) || fail "the Wi-Fi password must have 8 to 63 characters"
 fi
 [[ -z ${TS_AUTHKEY_FILE:-} ]] || TS_AUTHKEY=$(tr -d '[:space:]' <"$TS_AUTHKEY_FILE")
+[[ -z ${NB_SETUP_KEY_FILE:-} ]] || NB_SETUP_KEY=$(tr -d '[:space:]' <"$NB_SETUP_KEY_FILE")
+[[ -z ${NB_MANAGEMENT_URL:-} || $NB_MANAGEMENT_URL =~ ^https?://[^[:space:]]+$ ]] ||
+  fail "NB_MANAGEMENT_URL must be an address such as https://netbird.example.com"
+[[ -z ${NB_MANAGEMENT_URL:-} || -n ${NB_SETUP_KEY:-} ]] || fail "NB_MANAGEMENT_URL needs NB_SETUP_KEY_FILE too"
 
 fetch_iso
 fetch_layer
@@ -369,6 +378,11 @@ if [[ -n ${TS_AUTHKEY:-} ]]; then
   printf '%s\n' "$key" >"$stage/t3os/tailscale-authkey"
   printf '%s\n' "$tags" >"$stage/t3os/tailscale-tags"
 fi
+# NetBird joins with a setup key. The URL file also tells first boot to install NetBird.
+if [[ -n ${NB_SETUP_KEY:-} ]]; then
+  printf '%s\n' "$NB_SETUP_KEY" >"$stage/t3os/netbird-setupkey"
+  printf '%s\n' "${NB_MANAGEMENT_URL:-}" >"$stage/t3os/netbird-management-url"
+fi
 
 # The newest kernel from Ubuntu 26.10 (Linux 7.3), for new drivers such as the
 # MT7902 Wi-Fi. Canonical signs it, so Secure Boot works. late.sh installs it,
@@ -455,6 +469,7 @@ echo "  SSH keys that can log in: $(grep -c . "$stage/t3os/authorized_keys")"
 row "SSH host key" "$keys/ssh_host_ed25519_key"
 if [[ -n ${WIFI_SSID:-} ]]; then row "Wi-Fi password" "${WIFI_PASS_FILE:-WIFI_PASS}"; fi
 if [[ -n ${TS_AUTHKEY:-} ]]; then row "Tailscale key" "${TS_AUTHKEY_FILE:-TS_AUTHKEY}"; fi
+if [[ -n ${NB_SETUP_KEY:-} ]]; then row "NetBird key" "${NB_SETUP_KEY_FILE:-NB_SETUP_KEY}"; fi
 if [[ -n ${T3OS_PASSWORD_HASH:-} ]]; then row "Password hash" T3OS_PASSWORD_HASH; fi
 echo
 if ((ping)); then

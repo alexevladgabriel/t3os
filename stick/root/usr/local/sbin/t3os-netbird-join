@@ -1,0 +1,20 @@
+#!/bin/sh
+# Joins NetBird with the stick's setup key, then deletes the key.
+# t3os-netbird.service runs it until it succeeds, so a failed join never
+# blocks the rest of first boot. Log: journalctl -u t3os-netbird
+set -eu
+key=/etc/t3os/netbird-setupkey
+[ -s "$key" ] || exit 0
+url=$(cat /etc/t3os/netbird-management-url 2>/dev/null || true)
+# No --hostname: NetBird uses the system name, which first boot has set by now.
+# shellcheck disable=SC2086 # no URL: NetBird's own service
+out=$(netbird up --setup-key-file "$key" ${url:+--management-url "$url"} 2>&1) || {
+  echo "$out" >&2
+  # A wrong, used or expired key never works: the management server says "setup key is
+  # invalid" (PermissionDenied) or "invalid setup-key" (InvalidArgument). NetBird's own client
+  # does not retry these either. Stop trying with that key.
+  case $out in *"setup key is invalid"* | *"invalid setup-key"* | *"code = PermissionDenied"* | *"code = InvalidArgument"*) rm -f "$key" && exit 0 ;; esac
+  exit 1
+}
+echo "$out"
+rm -f "$key"

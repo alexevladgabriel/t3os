@@ -30,7 +30,7 @@ This page is the reference for people who want to know or change how it works.
 - Ubuntu can update storage metadata while it starts, even when the installer
   refuses to continue. Disconnect a disk that must not change at all.
 - Keep the USB drive, the ISO and `.cache` private. They hold the SSH host key of
-  the PC, and the Wi-Fi password, Tailscale key and console password hash if you give
+  the PC, and the Wi-Fi password, Tailscale key, NetBird setup key and console password hash if you give
   them.
 - There is no ISO to download. Each one is made for its owner.
 
@@ -47,7 +47,7 @@ Only `build.sh` reads the file. `find.sh`, `wait.sh`, `desktop.sh` and `secret.s
 use `T3OS_HOME`, but only from the environment. To change it, run
 `export T3OS_HOME="$HOME/my-pc"` in each terminal before you run any of these scripts. If
 it is only in the file, `find.sh` and `wait.sh` look for the SSH host key in the default
-folder and do not find the PC. `WIFI_PASS_FILE` and `TS_AUTHKEY_FILE` have their own paths
+folder and do not find the PC. `WIFI_PASS_FILE`, `TS_AUTHKEY_FILE` and `NB_SETUP_KEY_FILE` have their own paths
 and do not follow `T3OS_HOME`.
 
 | Setting | Meaning | Default |
@@ -62,6 +62,8 @@ and do not follow `T3OS_HOME`.
 | `T3CODE_CHANNEL` | `stable` or `nightly`. You cannot go back from nightly until stable has caught up | `stable` |
 | `WIFI_SSID`, `WIFI_PASS_FILE` | Wi-Fi with a normal password (WPA personal) | Ethernet only |
 | `TS_AUTHKEY_FILE`, `TS_TAGS` | Tailscale auth key, or an OAuth client secret with its tags | Not joined |
+| `NB_SETUP_KEY_FILE` | NetBird setup key. First boot installs NetBird only with it. Works next to Tailscale | Not installed |
+| `NB_MANAGEMENT_URL` | A self-hosted NetBird, such as `https://netbird.example.com` | NetBird's own service |
 | `T3OS_INSTALL_PING` | `0` turns off the [anonymous ping](../docs/security.md#what-t3os-sends) after the install. `DO_NOT_TRACK=1` does too | `1` |
 | `T3OS_HOME` | Folder for the SSH host key, `known_hosts`, `secrets/` and `vnc-password`. Export it, do not set it only in the file | `~/.config/t3os` |
 | `T3OS_LAYER` | A [package layer](#package-layer) that you built, or `none` | The one of the release |

@@ -27,13 +27,24 @@ A disk with data needs the word ERASE. The other disks stay as they are, so t3os
 live on its own disk next to Windows. Without a keyboard, or after Q, it stops as
 before and erases nothing.
 
+**NetBird next to Tailscale.** With `NB_SETUP_KEY_FILE` (and `NB_MANAGEMENT_URL` for a
+self-hosted NetBird), first boot installs NetBird from its signed apt source and joins with
+the key, retrying until it works, then deletes the key. The firewall trusts NetBird's
+interface `wt0` like `tailscale0`, and lets in WireGuard on UDP 51820.
+
 ### On a box you already have
 
-Nothing.
+**firewall-netbird: the firewall trusts NetBird**
+- Why: a box that joins NetBird later refuses connections from it.
+- Do: install the changed `/etc/t3os/firewall.nft`, then `sudo systemctl reload t3os-firewall`.
+- Only when: the firewall is on (`systemctl is-enabled t3os-firewall`).
+- Restarts: nothing.
+- Check: `sudo nft list chain inet t3os guard` shows `"wt0"` and `51820`.
 
 ### New installs only
 
 - The disk menu, in `stick/early.sh` and `stick/screen.sh`.
+- NetBird: `stick/build.sh`, `stick/late.sh`, `t3os-firstboot`, `t3os-netbird-join`, `t3os-netbird.service`.
 
 ## v0.0.9
 

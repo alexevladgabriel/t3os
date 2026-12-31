@@ -126,6 +126,23 @@ tailscale_join() {
   systemctl start --no-block t3os-tailscale.service
 }
 
+# NetBird, only when the stick had a setup key (late.sh writes the URL file then). The package
+# comes from NetBird's signed apt source, without its desktop app. Like Tailscale, the join runs
+# in its own service, t3os-netbird.service, which retries until it works.
+netbird_join() {
+  [[ -e /etc/t3os/netbird-management-url ]] || return 0
+  curl -fsSL https://pkgs.netbird.io/debian/public.key | gpg --dearmor --yes -o /usr/share/keyrings/netbird-archive-keyring.gpg
+  chmod 644 /usr/share/keyrings/netbird-archive-keyring.gpg
+  echo 'deb [signed-by=/usr/share/keyrings/netbird-archive-keyring.gpg] https://pkgs.netbird.io/debian stable main' \
+    >/etc/apt/sources.list.d/netbird.list
+  "${apt[@]}" update
+  "${apt[@]}" install netbird
+  netbird service install || true # already installed by the package on some versions
+  netbird service start || true
+  systemctl enable t3os-netbird.service
+  systemctl start --no-block t3os-netbird.service
+}
+
 # After an install with the package layer (stick/layer.sh), most of this is there already, and
 # apt gets only what is newer.
 packages() {
@@ -250,6 +267,7 @@ current=online
 online
 step record "recording the version"
 try_step tailscale_join "installing Tailscale"
+try_step netbird_join "setting up NetBird (only with a key on the stick)"
 # A power cut between two parts of systemd breaks the system for good.
 step packages "installing packages (do not turn the PC off)"
 current=prepare_user
@@ -292,6 +310,17 @@ if [[ -z $ts && -e /etc/t3os/tailscale-tags ]]; then
   ts="(Tailscale not joined: $(journalctl _SYSTEMD_UNIT=t3os-tailscale.service -n 1 -o cat 2>/dev/null | cut -c1-100))"
 elif [[ -z $ts ]]; then
   ts="(no Tailscale key on the stick: local network only)"
+fi
+# NetBird says its address as 100.x.y.z/16.
+if [[ -e /etc/t3os/netbird-management-url ]]; then
+  nb=$(netbird status --json 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin).get("netbirdIp", "").split("/")[0])' 2>/dev/null || true)
+  if [[ -n $nb && $ts == "(no Tailscale key"* ]]; then
+    ts="(NetBird $nb)"
+  elif [[ -n $nb ]]; then
+    ts="$ts (NetBird $nb)"
+  else
+    ts="$ts (NetBird not joined: $(journalctl _SYSTEMD_UNIT=t3os-netbird.service -n 1 -o cat 2>/dev/null | cut -c1-100))"
+  fi
 fi
 if ((${#failed[@]})); then
   status "incomplete, ${failed[*]} failed (see $state/${failed[0]}.log): ssh $user@$(hostname) $ts"

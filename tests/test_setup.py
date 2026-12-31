@@ -354,7 +354,7 @@ class ConfigTests(unittest.TestCase):
 
             script = script.rpartition("\n")[0] + '\necho "${!1:-},${!2:-}"'
             pairs = (("SSH_KEYS_FILE", "GITHUB_USER"), ("T3OS_HOSTNAME", "T3OS_HOSTNAME_PREFIX"),
-                     ("WIFI_PASS_FILE", "WIFI_PASS"), ("TS_AUTHKEY_FILE", "TS_AUTHKEY"))
+                     ("WIFI_PASS_FILE", "WIFI_PASS"), ("TS_AUTHKEY_FILE", "TS_AUTHKEY"), ("NB_SETUP_KEY_FILE", "NB_SETUP_KEY"))
             for key, other in (*pairs, *(pair[::-1] for pair in pairs)):
                 value, winner = ("/dev/null" if name.endswith("_FILE") else "example" for name in (key, other))
                 Path(stick, "build.env").write_text(f"{key}={value}\n")
@@ -440,6 +440,8 @@ sed 1d "answer$n"
     def test_it_says_when_something_is_missing(self):
         for step, code in (("ready: ssh sam@box (no Tailscale key on the stick: local network only)", 0),
                            ("ready: ssh sam@box (Tailscale not joined: invalid key)", 2), ("", 2),
+                           ("ready: ssh sam@box (NetBird 192.0.2.7)", 0),
+                           ("ready: ssh sam@box (NetBird not joined: setup key is invalid)", 2),
                            ("dev tools incomplete (see tools.log): ssh sam@box", 2), ("installing Codex", 2)):
             with self.subTest(step=step):
                 answer = f"192.0.2.5\nbuild-1\nbox\n{step}\nrestarted\n"
@@ -777,3 +779,60 @@ ssh() {
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(result.stdout.count("forwardagent no"), 2, result.stdout)
             self.assertNotIn("/tmp/box-shared", result.stdout)
+
+
+class NetbirdTests(unittest.TestCase):
+    def test_build_checks_the_netbird_settings(self):
+        script, stop, _ = (STICK / "build.sh").read_text().partition("\nfetch_iso\n")
+        self.assertTrue(stop)
+        script += '\necho "key=$NB_SETUP_KEY url=${NB_MANAGEMENT_URL:-}"'
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("bin", "docs", "README.md", "UPDATING.md"):
+                Path(tmp, name).symlink_to(STICK.parent / name)
+            Path(tmp, "VERSION").write_text(f"version=0.0.1\nstage=alpha\ncommit={'a' * 40}\n")
+            stick = Path(tmp, "stick")
+            stick.mkdir()
+            Path(tmp, "nb").write_text(" ABCD-1234 \n")
+            env = {"HOME": tmp, "T3OS_USER": "example", "T3OS_TIMEZONE": "UTC", "NB_SETUP_KEY_FILE": str(Path(tmp, "nb"))}
+
+            def build(**more):
+                return subprocess.run(["bash", "-c", script], cwd=stick, text=True, capture_output=True, env={**env, **more})
+
+            self.assertEqual(build().stdout.strip(), "key=ABCD-1234 url=")
+            self.assertEqual(build(NB_MANAGEMENT_URL="https://netbird.example.com").stdout.strip(),
+                             "key=ABCD-1234 url=https://netbird.example.com")
+            self.assertIn("must be an address", build(NB_MANAGEMENT_URL="netbird.example.com").stderr)
+            no_key = {k: v for k, v in env.items() if k != "NB_SETUP_KEY_FILE"}
+            result = subprocess.run(["bash", "-c", script], cwd=stick, text=True, capture_output=True,
+                                    env={**no_key, "NB_MANAGEMENT_URL": "https://netbird.example.com"})
+            self.assertIn("needs NB_SETUP_KEY_FILE", result.stderr)
+
+    def test_the_join_deletes_the_key_after_it_worked_or_can_never_work(self):
+        join = (STICK / "root/usr/local/sbin/t3os-netbird-join").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            script = join.replace("/etc/t3os/", f"{tmp}/")
+            # A fake netbird: says what it got, and fails the way $answer says.
+            fake = 'netbird() { echo "netbird $*" >>"$log"; [ -z "$answer" ] || { echo "$answer"; return 1; }; }\n'
+            cases = (
+                ("", "", 0, False),  # joined
+                ("rpc error: code = PermissionDenied desc = couldn't add peer: setup key is invalid", "", 0, False),
+                ("rpc error: code = InvalidArgument desc = invalid setup-key or no sso information provided", "", 0, False),
+                ("dial tcp: lookup api.netbird.io: no such host", "", 1, True),  # the network: try again
+                ("", "https://netbird.example.com", 0, False),
+            )
+            for answer, url, code, kept in cases:
+                with self.subTest(answer=answer, url=url):
+                    key, log = Path(tmp, "netbird-setupkey"), Path(tmp, "log")
+                    key.write_text("ABCD-1234\n")
+                    Path(tmp, "netbird-management-url").write_text(f"{url}\n")
+                    log.write_text("")
+                    result = subprocess.run(["sh", "-c", fake + script], text=True, capture_output=True,
+                                            env={"PATH": os.environ["PATH"], "answer": answer, "log": str(log)})
+                    self.assertEqual(result.returncode, code, result.stderr)
+                    self.assertEqual(key.exists(), kept)
+                    called = log.read_text().strip()
+                    self.assertTrue(called.startswith(f"netbird up --setup-key-file {key}"), called)
+                    self.assertEqual("--management-url https://netbird.example.com" in called, bool(url))
+            Path(tmp, "netbird-setupkey").unlink(missing_ok=True)
+            result = subprocess.run(["sh", "-c", script], text=True, capture_output=True, env={"PATH": os.environ["PATH"]})
+            self.assertEqual(result.returncode, 0)  # no key: nothing to do

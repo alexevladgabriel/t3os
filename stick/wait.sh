@@ -90,7 +90,7 @@ while ((SECONDS < 5400)); do
       if [[ $reply == *$'\nrestarted' ]]; then
         # The other texts say what is missing. Repeat them, they can be far above.
         code=0
-        [[ $step == "ready: "* && $step != *"Tailscale not joined"* ]] || code=2
+        [[ $step == "ready: "* && $step != *"Tailscale not joined"* && $step != *"NetBird not joined"* ]] || code=2
         ((code == 0)) || say "incomplete: ${step:-no final status from the PC}"
         echo "ready: $address"
         exit $code

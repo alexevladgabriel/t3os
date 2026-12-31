@@ -32,6 +32,10 @@ self-hosted NetBird), first boot installs NetBird from its signed apt source and
 the key, retrying until it works, then deletes the key. The firewall trusts NetBird's
 interface `wt0` like `tailscale0`, and lets in WireGuard on UDP 51820.
 
+**Network installs say so.** When the installer came over the network (PXE, `url=` on the
+kernel line, as t3os-installer's `serve` does it), its screen speaks of the network cable,
+not of a USB drive to leave in or take out.
+
 ### On a box you already have
 
 **firewall-netbird: the firewall trusts NetBird**

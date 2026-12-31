@@ -12,6 +12,8 @@
 set -u
 here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
+# A network install (PXE) has url= on the kernel line: no USB drive to leave in or take out.
+netboot=$(grep -qs '\burl=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
 run=${STATE:-/run/t3os}
 mkdir -p "$run"
 esc=$(printf '\033')
@@ -102,7 +104,11 @@ choose() {
         if (NR == row) printf "%s> %-74s%s\n", on, line, off; else printf "  %s\n", line }'
       echo
       [ "$others" = 0 ] || text "Afterwards the PC starts t3os first. The boot menu of the PC (often F8, F11 or F12) still starts the other systems."
-      text "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del."
+      if [ -n "$netboot" ]; then
+        text "If t3os just finished installing: start the PC from its disk (its boot menu), not from the network."
+      else
+        text "If t3os just finished installing: remove the USB drive, and press Ctrl+Alt+Del."
+      fi
       echo
       text "Up, Down or a number picks a disk. Enter chooses it. Q stops, and nothing is erased."
     } | show
@@ -171,9 +177,17 @@ step)
     done
     echo
     if [ "$2" = 4 ]; then
-      text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      if [ -n "$netboot" ]; then
+        text "The PC restarts from its disk. Then it downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      else
+        text "Remove the USB drive when this screen goes black, not before. Then the PC downloads your tools. This usually takes 5 to 15 minutes, longer on a slow network. The screen shows each step."
+      fi
     else
-      text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
+      if [ -n "$netboot" ]; then
+        text "This takes about 5 minutes. Leave the network cable in, and do not turn the PC off."
+      else
+        text "This takes about 5 minutes. Leave the USB drive in, and do not turn the PC off."
+      fi
     fi
     printf '\n  %s\n' "${gray}The log is on Alt+F1, and Alt+F8 comes back here.$off"
   } | show

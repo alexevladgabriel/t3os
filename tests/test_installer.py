@@ -113,6 +113,14 @@ class DiskGuardTests(unittest.TestCase):
         self.assertIn("remove the USB drive", message)
         self.assertIn("pick ERASE", message)
 
+    def test_a_network_install_that_finds_its_own_install_says_to_start_from_the_disk(self):
+        message = self.install(NVME, full="nvme0n1", flag="t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso")
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("start the PC from its disk", message)
+        self.assertNotIn("USB drive", message)
+        # an argument that only ends in url= is still a USB install
+        self.assertIn("remove the USB drive", self.install(NVME, full="nvme0n1", flag="t3os.auto cloud-config-url=http://192.0.2.10/c"))
+
     def test_erase_stops_and_names_the_disks_when_there_is_more_than_one(self):
         for flag in ("t3os.auto", "t3os.erase"):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", flag=flag)

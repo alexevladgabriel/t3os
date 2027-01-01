@@ -233,6 +233,19 @@ esac
             self.assertIn("5.0 of about 5.0 GB", detail(target, True, 5000))
             self.assertNotEqual(detail(target, False), before)
 
+    def test_a_network_install_speaks_of_the_cable_not_the_usb_drive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            usb, net = Path(tmp, "usb"), Path(tmp, "net")
+            usb.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto quiet --- quiet\n")
+            net.write_text("BOOT_IMAGE=/vmlinuz autoinstall t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso --- quiet\n")
+            for cmdline, says, never in ((usb, "Leave the USB drive in", "network cable"), (net, "Leave the network cable in", "USB drive")):
+                for step in "14":
+                    text = re.sub(r"\s*\n\s*", " ", self.draw(("step", step), CMDLINE=str(cmdline)))
+                    self.assertNotIn(never, text)
+                text = re.sub(r"\s*\n\s*", " ", self.draw(("step", "1"), CMDLINE=str(cmdline)))
+                self.assertIn(says, text)
+            self.assertIn("restarts from its disk", re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(net))))
+
     def test_every_line_fits_on_a_screen_of_80_columns(self):
         long = "word " * 60
         for calls in ([("step", str(n))] for n in range(1, 5)), ([("step", "1"), ("stop", "A", "T", long, long, "If " + long)],):

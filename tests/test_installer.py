@@ -257,6 +257,9 @@ esac
                 text = re.sub(r"\s*\n\s*", " ", self.draw(("step", "1"), CMDLINE=str(cmdline)))
                 self.assertIn(says, text)
             self.assertIn("restarts from its disk", re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(net))))
+            for cmdline in (usb, extra):
+                text = re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(cmdline)))
+                self.assertIn("Remove the USB drive when this screen goes black", text)
 
     def test_every_line_fits_on_a_screen_of_80_columns(self):
         long = "word " * 60

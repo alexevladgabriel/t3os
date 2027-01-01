@@ -134,6 +134,14 @@ class DiskGuardTests(unittest.TestCase):
         self.assertIn("remove the USB drive", message)
         self.assertIn("pick ERASE", message)
 
+    def test_a_network_install_that_finds_its_own_install_says_to_start_from_the_disk(self):
+        message = self.install(NVME, full="nvme0n1", flag="t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso")
+        self.assertIn("DISK-NOT-EMPTY: /dev/nvme0n1 (1T Disk) is not empty. Nothing was erased.", message)
+        self.assertIn("start the PC from its disk", message)
+        self.assertNotIn("USB drive", message)
+        # an argument that only ends in url= is still a USB install
+        self.assertIn("remove the USB drive", self.install(NVME, full="nvme0n1", flag="t3os.auto cloud-config-url=http://192.0.2.10/c"))
+
     def test_erase_stops_and_names_the_disks_when_there_is_more_than_one(self):
         for flag in ("t3os.auto", "t3os.erase"):
             message = self.install(NVME, HARD_DISK, USB_SSD, full="sdc", layout="linux", flag=flag)
@@ -315,7 +323,7 @@ esac
                 time.sleep(0.05)
             lines = sorted(got.read_text().splitlines())
             self.assertEqual(len(lines), 2)  # nothing from the USB install
-            self.assertIn("Install Ubuntu on /dev/nvme0n1 (1T Disk) | ", lines[0])
+            self.assertIn("Install t3os on /dev/nvme0n1 (1T Disk) | ", lines[0])
             self.assertIn("http://192.0.2.10:8080/t3os-progress?step=2", lines[0])
             self.assertEqual(lines[1].split(" | ")[0], "NO-DISK: It sees no[2J disk.")  # no control characters
             self.assertIn("t3os-progress?step=stop", lines[1])
@@ -330,8 +338,8 @@ esac
             for step in "234":
                 text = self.draw(("step", step), disk=f"/dev/nvme0n1 (931.5G {model})")
                 self.assertLessEqual(max(map(len, text.splitlines())), 80)
-                self.assertIn("Install Ubuntu on /dev/nvme0n1 (931.5G ", text)
-        self.assertIn("1TB with He...\n", self.draw(("step", "2"), disk="/dev/nvme0n1 (931.5G Example NVMe SSD 1TB with Heat Sink)"))
+                self.assertIn("Install t3os on /dev/nvme0n1 (931.5G ", text)
+        self.assertIn("1TB with Heat...\n", self.draw(("step", "2"), disk="/dev/nvme0n1 (931.5G Example NVMe SSD 1TB with Heat Sink)"))
 
     ROWS = ("nvme1n1\t1\tnvme1n1  931.5G WD Blue SN550  has data: vfat, ntfs (Windows)\n"
             "nvme0n1\t0\tnvme0n1  931.5G KINGSTON SA2000M81000G  empty\n"
@@ -846,3 +854,90 @@ class AgentUpdateTests(unittest.TestCase):
         result, calls = self.update("codex", "claude", removed=True)
         self.assertEqual(result.returncode, 1)
         self.assertEqual(calls, ["claude install latest", "claude --version"])
+
+
+class BootEntryTests(unittest.TestCase):
+    """t3os-boot-entry: the PC's boot menu says t3os, not ubuntu. efibootmgr is a fake here."""
+
+    ESP = "6b2f2f5e-0000-4000-8000-000000000001"
+    OTHER = "0c1d2e3f-0000-4000-8000-000000000002"  # another disk, with its own Ubuntu
+
+    def run_it(self, entries, efi=True, full=False, new_format=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bin_dir, state, calls = tmp / "bin", tmp / "entries", tmp / "calls"
+            bin_dir.mkdir()
+            (tmp / "efi").mkdir()
+            Path(tmp, "class/block/nvme1n1p1").mkdir(parents=True)
+            Path(tmp, "class/block/nvme1n1p1/partition").write_text("1\n")
+            state.write_text("".join(f"{line}\n" for line in entries))
+            path = "File(\\EFI\\ubuntu\\shimx64.efi)" if not new_format else "/\\EFI\\ubuntu\\shimx64.efi"
+            fakes = {
+                "findmnt": "echo /dev/nvme1n1p1",
+                "blkid": f"echo {self.ESP}",
+                "lsblk": "echo nvme1n1",
+                # -v lists, -c adds an entry first, -b N -B removes one; each call is written down
+                "efibootmgr": f"""echo "$*" >>"{calls}"
+add= remove= label=
+while [ $# -gt 0 ]; do
+  case $1 in -c) add=1 ;; -B) remove=1 ;; -b) number=$2 ;; -L) label=$2 ;; esac
+  shift
+done
+if [ -n "$add" ]; then
+  {"exit 5" if full else ""}
+  number=$(printf '%04X' $(( $(wc -l <"{state}") + 7 )))
+  printf 'Boot%s* %s\\tHD(1,GPT,{self.ESP},0x800,0x100000)%s\\n' "$number" "$label" '{path}' >>"{state}"
+elif [ -n "$remove" ]; then
+  grep -v "^Boot$number" "{state}" >"{state}.new" || true
+  mv "{state}.new" "{state}"
+else
+  cat "{state}"
+fi""",
+            }
+            for name, body in fakes.items():
+                (bin_dir / name).write_text(f"#!/bin/sh\n{body}\n")
+                (bin_dir / name).chmod(0o755)
+            env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "EFI": str(tmp / ("efi" if efi else "none")), "SYS": str(tmp)}
+            done = subprocess.run(["sh", str(STICK / "root/usr/local/sbin/t3os-boot-entry")], env=env, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            labels = sorted(re.sub(r"^Boot[0-9A-F]{4}\*? ([^\t]*)\t.*GPT,([^,]*),.*", r"\1 \2", line)
+                            for line in state.read_text().splitlines())
+            return labels, calls.read_text().splitlines() if calls.exists() else [], done.stderr
+
+    def entry(self, number, label, uuid=None, path="/\\EFI\\ubuntu\\shimx64.efi"):
+        return f"Boot{number}* {label}\tHD(1,GPT,{uuid or self.ESP},0x800,0x100000){path}"
+
+    def test_the_ubuntu_entry_of_this_disk_becomes_t3os_and_windows_stays(self):
+        windows = "Boot0000* Windows Boot Manager\tHD(1,GPT,11111111-0000-4000-8000-000000000003,0x800,0x32000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+        labels, calls, _ = self.run_it([windows, self.entry("0003", "ubuntu")])
+        self.assertEqual(labels, sorted([f"Windows Boot Manager 11111111-0000-4000-8000-000000000003", f"t3os {self.ESP}"]))
+        self.assertIn("-q -c -d /dev/nvme1n1 -p 1 -L t3os -l \\EFI\\ubuntu\\shimx64.efi", calls)
+        self.assertIn("-q -b 0003 -B", calls)
+
+    def test_efibootmgr_17_writes_the_path_differently(self):
+        labels, _, _ = self.run_it([self.entry("0003", "ubuntu", path="File(\\EFI\\ubuntu\\shimx64.efi)")], new_format=False)
+        self.assertEqual(labels, [f"t3os {self.ESP}"])
+
+    def test_after_a_grub_update_only_the_new_ubuntu_entry_goes(self):
+        labels, calls, _ = self.run_it([self.entry("0007", "t3os"), self.entry("0008", "ubuntu")])
+        self.assertEqual(labels, [f"t3os {self.ESP}"])
+        self.assertFalse([call for call in calls if "-c" in call.split()])  # no second t3os entry
+
+    def test_an_ubuntu_on_another_disk_is_not_touched(self):
+        labels, calls, _ = self.run_it([self.entry("0004", "ubuntu", uuid=self.OTHER)])
+        self.assertEqual(labels, [f"ubuntu {self.OTHER}"])
+        self.assertEqual([call for call in calls if call != "-v"], [])
+
+    def test_a_full_firmware_keeps_the_ubuntu_entry(self):
+        labels, _, stderr = self.run_it([self.entry("0003", "ubuntu")], full=True)
+        self.assertEqual(labels, [f"ubuntu {self.ESP}"])  # never removed without a new one
+        self.assertIn("keeps the name ubuntu", stderr)
+
+    def test_nothing_happens_without_uefi(self):
+        labels, calls, _ = self.run_it([self.entry("0003", "ubuntu")], efi=False)
+        self.assertEqual((labels, calls), ([f"ubuntu {self.ESP}"], []))
+
+    def test_apt_runs_it_after_each_install(self):
+        hook = (STICK / "root/etc/apt/apt.conf.d/99t3os-boot-entry").read_text()
+        self.assertIn('DPkg::Post-Invoke { "if [ -x /usr/local/sbin/t3os-boot-entry ]; then /usr/local/sbin/t3os-boot-entry || true; fi"; };', hook)
+        self.assertIn("curtin in-target -- /usr/local/sbin/t3os-boot-entry", (STICK / "late.sh").read_text())

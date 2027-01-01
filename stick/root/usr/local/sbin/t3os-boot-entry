@@ -1,0 +1,38 @@
+#!/bin/sh
+# Names t3os's entry in the PC's boot menu (F8, F11 or F12) "t3os", not "ubuntu", so that it is
+# clear next to "Windows Boot Manager". Only the name changes: the files stay in EFI/ubuntu,
+# where Ubuntu's signed GRUB looks for its config, so Secure Boot keeps working.
+# Each GRUB update runs grub-install, which adds an "ubuntu" entry back. apt runs this after
+# each install (apt.conf.d/99t3os-boot-entry), and late.sh at the install.
+# Does nothing without UEFI or efibootmgr, or when the firmware does not take a new entry: then
+# the entry keeps its name, and the PC starts as before.
+# EFI and SYS are for tests.
+set -u
+[ -d "${EFI:-/sys/firmware/efi}" ] || exit 0
+command -v efibootmgr >/dev/null 2>&1 || exit 0
+esp=$(findmnt -no SOURCE /boot/efi 2>/dev/null) || exit 0
+partuuid=$(blkid -s PARTUUID -o value "$esp" 2>/dev/null) || exit 0
+[ -n "$esp" ] && [ -n "$partuuid" ] || exit 0
+tab=$(printf '\t')
+# "<number> <name>" of each entry that starts Ubuntu's shim from this ESP. efibootmgr 17 writes
+# File(\EFI\ubuntu\shimx64.efi), 18 writes /\EFI\ubuntu\shimx64.efi.
+entries() {
+  efibootmgr -v 2>/dev/null | grep -i "$partuuid" | grep -i 'EFI\\ubuntu\\shimx64\.efi' |
+    sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} \([^$tab]*\)$tab.*/\1 \2/p"
+}
+list=$(entries)
+printf '%s\n' "$list" | grep -q ' ubuntu$' || exit 0
+if ! printf '%s\n' "$list" | grep -q ' t3os$'; then
+  disk=$(lsblk -no PKNAME "$esp" 2>/dev/null)
+  part=$(cat "${SYS:-/sys}/class/block/${esp##*/}/partition" 2>/dev/null)
+  if [ -z "$disk" ] || [ -z "$part" ] || ! efibootmgr -q -c -d "/dev/$disk" -p "$part" -L t3os -l '\EFI\ubuntu\shimx64.efi'; then
+    echo "t3os-boot-entry: the firmware did not take a new entry, so it keeps the name ubuntu" >&2
+    exit 0
+  fi
+  list=$(entries)
+  printf '%s\n' "$list" | grep -q ' t3os$' || exit 0
+fi
+# The new entry is first in the boot order. Removing an entry also removes it from the order.
+for number in $(printf '%s\n' "$list" | sed -n 's/ ubuntu$//p'); do
+  efibootmgr -q -b "$number" -B || true
+done

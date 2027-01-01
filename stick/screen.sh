@@ -13,7 +13,7 @@ set -u
 here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
 # A network install (PXE) has url= on the kernel line: no USB drive to leave in or take out.
-netboot=$(grep -qs '\burl=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
+netboot=$(grep -Eqs '(^|[[:space:]])url=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
 # A network install tells the computer that it came from how far it is: the step and a few
 # words, nothing else. That computer is in url= on the kernel line. It never waits for an answer.
 server=$(tr ' ' '\n' <"${CMDLINE:-/proc/cmdline}" 2>/dev/null | sed -n 's|^url=\(http://[^/]*\)/.*|\1|p' | head -n 1)
@@ -175,14 +175,14 @@ step)
   echo "$2" >"$run/step"
   case $2 in
   1) report 1 "Check the disks" ;;
-  2) report 2 "Install Ubuntu${disk:+ on $disk}" ;;
-  3) report 3 "Add t3os" ;;
+  2) report 2 "Install t3os${disk:+ on $disk}" ;;
+  3) report 3 "Set up t3os" ;;
   4) report 4 "Installed, it restarts now" ;;
   esac
   i=0
   {
     [ "$2" = 4 ] && bar "$pink_bar" "INSTALLED. IT RESTARTS NOW" || bar "$pink_bar" "INSTALLING"
-    for name in "Check the disks" "Install Ubuntu${disk:+ on $disk}" "Add t3os" "Restart"; do
+    for name in "Check the disks" "Install t3os${disk:+ on $disk}" "Set up t3os" "Restart"; do
       i=$((i + 1))
       # A line of more than 80 columns moves the line for `detail`.
       [ ${#name} -le 70 ] || name="$(printf '%.67s' "$name")..."

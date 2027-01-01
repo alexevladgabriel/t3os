@@ -47,6 +47,17 @@ with other customers on it), mDNS stays off, and `t3os-close-public` closes SSH 
 internet once the PC joined. Until then SSH stays open with keys only, so a failed join never
 locks anybody out. `find.sh` asks the NetBird peers too, so the PC is found through the mesh.
 
+**The boot menu says t3os.** The PC's boot menu (F8, F11 or F12) lists t3os as "t3os", not
+"ubuntu", next to "Windows Boot Manager". `t3os-boot-entry` renames the firmware entry at the
+install, and apt runs it again after each install, because a GRUB update adds "ubuntu" back.
+The files stay in `EFI/ubuntu`, where Ubuntu's signed GRUB looks, so Secure Boot keeps working.
+When the firmware does not take a new entry, the entry keeps its name.
+
+**The install screen says t3os.** Step 2 is "Install t3os on <disk>", and step 3 "Set up t3os".
+A network install tells the computer that it came from each step. On a network install, the
+disk-not-empty stop says to start the PC from its disk, not to remove a USB drive. Only a
+`url=` argument of its own counts (`cloud-config-url=` does not).
+
 ### On a box you already have
 
 **firewall-netbird: the firewall trusts NetBird**

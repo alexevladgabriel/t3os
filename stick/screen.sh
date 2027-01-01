@@ -14,6 +14,18 @@ here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
 # A network install (PXE) has url= on the kernel line: no USB drive to leave in or take out.
 netboot=$(grep -qs '\burl=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
+# A network install tells the computer that it came from how far it is: the step and a few
+# words, nothing else. That computer is in url= on the kernel line. It never waits for an answer.
+server=$(tr ' ' '\n' <"${CMDLINE:-/proc/cmdline}" 2>/dev/null | sed -n 's|^url=\(http://[^/]*\)/.*|\1|p' | head -n 1)
+report() { # <1-4, choose, stop or failed> <words>
+  [ -n "$server" ] || return 0
+  words=$(printf '%s' "$2" | tr -d '\000-\037' | cut -c1-200)
+  if command -v curl >/dev/null 2>&1; then
+    (printf '%s' "$words" | curl -fsS -m 3 -o /dev/null --data-binary @- "$server/t3os-progress?step=$1" >/dev/null 2>&1 &)
+  elif command -v wget >/dev/null 2>&1; then
+    (wget -q -T 3 -O /dev/null --post-data="$words" "$server/t3os-progress?step=$1" >/dev/null 2>&1 &)
+  fi
+}
 run=${STATE:-/run/t3os}
 mkdir -p "$run"
 esc=$(printf '\033')
@@ -35,6 +47,7 @@ show() { # clears the screen and draws stdin on it
 callout() { # <bar color> <code> <title> <text> [<what to do>]...
   color=$1 code=$2 title=$3 what=$4
   shift 4
+  if [ "$color" = "$red_bar" ]; then report failed "$code: $what"; else report stop "$code: $what"; fi
   : >"$run/stopped" # ends the clock, and `failed` keeps this screen
   {
     bar "$color" "$title"
@@ -89,6 +102,7 @@ choose() {
   row=${row:-1}
   saved=$(stty -g <&3 2>/dev/null) || saved=
   : >"$run/choosing"
+  report choose "waits for you to choose the disk on its screen"
   trap 'rm -f "$run/choosing"; [ -z "$saved" ] || stty "$saved" <&3 2>/dev/null' EXIT
   # One key as hex bytes, such as 0a for Enter. Empty at the end of the input. On a real
   # terminal, <min> <tenths> make the bytes after Esc wait only a moment.
@@ -159,6 +173,12 @@ detail) detail ;;
 choose) choose "$2" || exit 1 ;;
 step)
   echo "$2" >"$run/step"
+  case $2 in
+  1) report 1 "Check the disks" ;;
+  2) report 2 "Install Ubuntu${disk:+ on $disk}" ;;
+  3) report 3 "Add t3os" ;;
+  4) report 4 "Installed, it restarts now" ;;
+  esac
   i=0
   {
     [ "$2" = 4 ] && bar "$pink_bar" "INSTALLED. IT RESTARTS NOW" || bar "$pink_bar" "INSTALLING"
@@ -195,6 +215,7 @@ step)
   [ "$2" = 1 ] && [ "$tty" = /dev/tty8 ] || exit 0
   start=$(cut -d. -f1 /proc/uptime)
   (
+    sent='' last=0
     while [ ! -e "$run/stopped" ] && [ "$(cat "$run/step")" != 4 ]; do
       now=$(($(cut -d. -f1 /proc/uptime) - start))
       [ -e "$run/choosing" ] ||
@@ -203,6 +224,11 @@ step)
         text=$(detail)
         [ "$(cat "$run/step")" != 2 ] || [ -e "$run/stopped" ] ||
           printf '%s' "${esc}[10;11H$gray$(printf '%-60s' "$text")$off" >"$tty"
+        # at most every 10 seconds, to the computer it came from
+        if [ "$text" != "$sent" ] && [ $((now - last)) -ge 10 ]; then
+          report 2 "$text"
+          sent=$text last=$now
+        fi
       fi
       sleep 1
     done

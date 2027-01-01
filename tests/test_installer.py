@@ -295,6 +295,31 @@ esac
                 self.assertIn(says, text)
             self.assertIn("restarts from its disk", re.sub(r"\s*\n\s*", " ", self.draw(("step", "4"), CMDLINE=str(net))))
 
+    def test_a_network_install_tells_the_computer_it_came_from_each_step(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            bin_dir, got = tmp / "bin", tmp / "got"
+            bin_dir.mkdir()
+            # a curl that writes down what it would send
+            (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s | %s\\n\' "$(cat)" "$*" >>"{got}"\n')
+            (bin_dir / "curl").chmod(0o755)
+            path = f"{bin_dir}:{os.environ['PATH']}"
+            usb, net = tmp / "usb", tmp / "net"
+            usb.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto quiet --- quiet\n")
+            net.write_text("BOOT_IMAGE=/vmlinuz autoinstall t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso --- quiet\n")
+            self.draw(("step", "2"), ("stop", "NO-DISK", "NO DISK", "It sees no disk."), CMDLINE=str(usb), PATH=path)
+            self.draw(("step", "2"), ("stop", "NO-DISK", "NO DISK", "It sees no\x1b[2J disk."), CMDLINE=str(net), PATH=path)
+            for _ in range(50):
+                if got.exists() and got.read_text().count("\n") >= 2:
+                    break
+                time.sleep(0.05)
+            lines = sorted(got.read_text().splitlines())
+            self.assertEqual(len(lines), 2)  # nothing from the USB install
+            self.assertIn("Install Ubuntu on /dev/nvme0n1 (1T Disk) | ", lines[0])
+            self.assertIn("http://192.0.2.10:8080/t3os-progress?step=2", lines[0])
+            self.assertEqual(lines[1].split(" | ")[0], "NO-DISK: It sees no[2J disk.")  # no control characters
+            self.assertIn("t3os-progress?step=stop", lines[1])
+
     def test_every_line_fits_on_a_screen_of_80_columns(self):
         long = "word " * 60
         for calls in ([("step", str(n))] for n in range(1, 5)), ([("step", "1"), ("stop", "A", "T", long, long, "If " + long)],):

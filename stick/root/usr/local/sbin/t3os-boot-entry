@@ -25,6 +25,7 @@ ubuntu=' [Uu][Bb][Uu][Nn][Tt][Uu]$'
 list=$(entries)
 printf '%s\n' "$list" | grep -q "$ubuntu" || exit 0
 if ! printf '%s\n' "$list" | grep -q ' t3os$'; then
+  order=$(efibootmgr 2>/dev/null | sed -n 's/^BootOrder: //p')
   disk=$(lsblk -no PKNAME "$esp" 2>/dev/null)
   part=$(cat "${SYS:-/sys}/class/block/${esp##*/}/partition" 2>/dev/null)
   if [ -z "$disk" ] || [ -z "$part" ] || ! efibootmgr -q -c -d "/dev/$disk" -p "$part" -L t3os -l '\EFI\ubuntu\shimx64.efi'; then
@@ -32,9 +33,25 @@ if ! printf '%s\n' "$list" | grep -q ' t3os$'; then
     exit 0
   fi
   list=$(entries)
-  printf '%s\n' "$list" | grep -q ' t3os$' || exit 0
+  new=$(printf '%s\n' "$list" | sed -n 's/ t3os$//p' | head -n 1)
+  [ -n "$new" ] || exit 0
+  # The firmware puts a new entry first. It takes the place of the old one instead, so the PC
+  # starts what it started before: Windows, when the owner put Windows first.
+  old=$(printf '%s\n' "$list" | sed -n "s/$ubuntu//p")
+  placed='' result=''
+  for number in $(printf '%s\n' "$order" | tr ',' ' '); do
+    if printf '%s\n' "$old" | grep -qix "$number"; then
+      [ -z "$placed" ] || continue
+      number=$new placed=1
+    elif [ "$number" = "$new" ]; then
+      continue
+    fi
+    result=${result:+$result,}$number
+  done
+  [ -z "$placed" ] || efibootmgr -q -o "$result" || true
 fi
-# The new entry is first in the boot order. Removing an entry also removes it from the order.
+# Removing an entry also removes it from the boot order. After a GRUB update, the t3os entry
+# keeps its place.
 for number in $(printf '%s\n' "$list" | sed -n "s/$ubuntu//p"); do
   efibootmgr -q -b "$number" -B || true
 done

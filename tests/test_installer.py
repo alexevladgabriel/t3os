@@ -862,35 +862,45 @@ class BootEntryTests(unittest.TestCase):
     ESP = "6b2f2f5e-0000-4000-8000-000000000001"
     OTHER = "0c1d2e3f-0000-4000-8000-000000000002"  # another disk, with its own Ubuntu
 
-    def run_it(self, entries, efi=True, full=False, new_format=True):
+    def run_it(self, entries, efi=True, full=False, new_format=True, order=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            bin_dir, state, calls = tmp / "bin", tmp / "entries", tmp / "calls"
+            bin_dir, state, calls, boot_order = tmp / "bin", tmp / "entries", tmp / "calls", tmp / "order"
             bin_dir.mkdir()
             (tmp / "efi").mkdir()
             Path(tmp, "class/block/nvme1n1p1").mkdir(parents=True)
             Path(tmp, "class/block/nvme1n1p1/partition").write_text("1\n")
             state.write_text("".join(f"{line}\n" for line in entries))
+            boot_order.write_text(",".join(order if order is not None else [line[4:8] for line in entries]))
             path = "File(\\EFI\\ubuntu\\shimx64.efi)" if not new_format else "/\\EFI\\ubuntu\\shimx64.efi"
             fakes = {
                 "findmnt": "echo /dev/nvme1n1p1",
                 "blkid": f"echo {self.ESP}",
                 "lsblk": "echo nvme1n1",
-                # -v lists, -c adds an entry first, -b N -B removes one; each call is written down
+                # Lists (with or without -v), -c adds an entry first in the order, -b N -B removes one
+                # (also from the order), -o sets the order. Each call is written down.
                 "efibootmgr": f"""echo "$*" >>"{calls}"
-add= remove= label=
+add= remove= label= set=
 while [ $# -gt 0 ]; do
-  case $1 in -c) add=1 ;; -B) remove=1 ;; -b) number=$2 ;; -L) label=$2 ;; esac
+  case $1 in -c) add=1 ;; -B) remove=1 ;; -b) number=$2 ;; -L) label=$2 ;; -o) set=$2 ;; esac
   shift
 done
 if [ -n "$add" ]; then
   {"exit 5" if full else ""}
   number=$(printf '%04X' $(( $(wc -l <"{state}") + 7 )))
   printf 'Boot%s* %s\\tHD(1,GPT,{self.ESP},0x800,0x100000)%s\\n' "$number" "$label" '{path}' >>"{state}"
+  sep=; [ ! -s "{boot_order}" ] || sep=,
+  printf '%s' "$number$sep" | cat - "{boot_order}" >"{boot_order}.new"; mv "{boot_order}.new" "{boot_order}"
 elif [ -n "$remove" ]; then
   grep -v "^Boot$number" "{state}" >"{state}.new" || true
   mv "{state}.new" "{state}"
+  tr ',' '\\n' <"{boot_order}" | grep -vx "$number" | paste -sd, - >"{boot_order}.new" || true
+  mv "{boot_order}.new" "{boot_order}"
+elif [ -n "$set" ]; then
+  printf '%s' "$set" >"{boot_order}"
 else
+  echo "BootCurrent: 0001"
+  echo "BootOrder: $(cat "{boot_order}")"
   cat "{state}"
 fi""",
             }
@@ -900,6 +910,7 @@ fi""",
             env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "EFI": str(tmp / ("efi" if efi else "none")), "SYS": str(tmp)}
             done = subprocess.run(["sh", str(STICK / "root/usr/local/sbin/t3os-boot-entry")], env=env, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stderr)
+            self.order = boot_order.read_text().strip()
             labels = sorted(re.sub(r"^Boot[0-9A-F]{4}\*? ([^\t]*)\t.*GPT,([^,]*),.*", r"\1 \2", line)
                             for line in state.read_text().splitlines())
             return labels, calls.read_text().splitlines() if calls.exists() else [], done.stderr
@@ -914,6 +925,18 @@ fi""",
         self.assertIn("-q -c -d /dev/nvme1n1 -p 1 -L t3os -l \\EFI\\ubuntu\\shimx64.efi", calls)
         self.assertIn("-q -b 0003 -B", calls)
 
+    def test_t3os_takes_the_place_of_the_old_entry_in_the_boot_order(self):
+        windows = "Boot0000* Windows Boot Manager\tHD(1,GPT,11111111-0000-4000-8000-000000000003,0x800,0x32000)/\\EFI\\Microsoft\\Boot\\bootmgfw.efi"
+        # The owner put Windows first, and another system second: the PC still starts Windows.
+        self.run_it([windows, self.entry("0001", "Fedora", uuid=self.OTHER, path="/\\EFI\\fedora\\shimx64.efi"), self.entry("0002", "Ubuntu")], order=["0000", "0001", "0002", "000B"])
+        self.assertEqual(self.order, "0000,0001,000A,000B")
+        # Right after an install, the new entry is first: t3os stays first.
+        self.run_it([windows, self.entry("0003", "ubuntu")], order=["0003", "0000"])
+        self.assertEqual(self.order, "0009,0000")
+        # An entry that is not in the order: the order stays as the firmware made it.
+        self.run_it([windows, self.entry("0003", "ubuntu")], order=["0000"])
+        self.assertEqual(self.order, "0009,0000")
+
     def test_the_installer_names_it_with_a_capital_u(self):
         labels, _, _ = self.run_it([self.entry("0007", "Ubuntu")])
         self.assertEqual(labels, [f"t3os {self.ESP}"])
@@ -926,6 +949,9 @@ fi""",
         labels, calls, _ = self.run_it([self.entry("0007", "t3os"), self.entry("0008", "ubuntu")])
         self.assertEqual(labels, [f"t3os {self.ESP}"])
         self.assertFalse([call for call in calls if "-c" in call.split()])  # no second t3os entry
+        # a GRUB update put ubuntu first; t3os keeps the place that the owner gave it
+        self.run_it([self.entry("0000", "Windows Boot Manager", uuid=self.OTHER, path="/\\EFI\\Microsoft\\Boot\\bootmgfw.efi"), self.entry("0007", "t3os"), self.entry("0008", "ubuntu")], order=["0008", "0000", "0007"])
+        self.assertEqual(self.order, "0000,0007")
 
     def test_an_ubuntu_on_another_disk_is_not_touched(self):
         labels, calls, _ = self.run_it([self.entry("0004", "ubuntu", uuid=self.OTHER)])

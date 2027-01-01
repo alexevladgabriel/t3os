@@ -20,8 +20,10 @@ entries() {
   efibootmgr -v 2>/dev/null | grep -i "$partuuid" | grep -i 'EFI\\ubuntu\\shimx64\.efi' |
     sed -n "s/^Boot\([0-9A-Fa-f]\{4\}\)\*\{0,1\} \([^$tab]*\)$tab.*/\1 \2/p"
 }
+# The installer names it "Ubuntu", grub-install "ubuntu".
+ubuntu=' [Uu][Bb][Uu][Nn][Tt][Uu]$'
 list=$(entries)
-printf '%s\n' "$list" | grep -q ' ubuntu$' || exit 0
+printf '%s\n' "$list" | grep -q "$ubuntu" || exit 0
 if ! printf '%s\n' "$list" | grep -q ' t3os$'; then
   disk=$(lsblk -no PKNAME "$esp" 2>/dev/null)
   part=$(cat "${SYS:-/sys}/class/block/${esp##*/}/partition" 2>/dev/null)
@@ -33,6 +35,6 @@ if ! printf '%s\n' "$list" | grep -q ' t3os$'; then
   printf '%s\n' "$list" | grep -q ' t3os$' || exit 0
 fi
 # The new entry is first in the boot order. Removing an entry also removes it from the order.
-for number in $(printf '%s\n' "$list" | sed -n 's/ ubuntu$//p'); do
+for number in $(printf '%s\n' "$list" | sed -n "s/$ubuntu//p"); do
   efibootmgr -q -b "$number" -B || true
 done

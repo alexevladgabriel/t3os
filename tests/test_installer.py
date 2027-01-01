@@ -914,6 +914,10 @@ fi""",
         self.assertIn("-q -c -d /dev/nvme1n1 -p 1 -L t3os -l \\EFI\\ubuntu\\shimx64.efi", calls)
         self.assertIn("-q -b 0003 -B", calls)
 
+    def test_the_installer_names_it_with_a_capital_u(self):
+        labels, _, _ = self.run_it([self.entry("0007", "Ubuntu")])
+        self.assertEqual(labels, [f"t3os {self.ESP}"])
+
     def test_efibootmgr_17_writes_the_path_differently(self):
         labels, _, _ = self.run_it([self.entry("0003", "ubuntu", path="File(\\EFI\\ubuntu\\shimx64.efi)")], new_format=False)
         self.assertEqual(labels, [f"t3os {self.ESP}"])

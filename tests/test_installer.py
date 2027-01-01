@@ -238,7 +238,11 @@ esac
             usb, net = Path(tmp, "usb"), Path(tmp, "net")
             usb.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto quiet --- quiet\n")
             net.write_text("BOOT_IMAGE=/vmlinuz autoinstall t3os.auto ip=dhcp url=http://192.0.2.10:8080/t3os.iso --- quiet\n")
-            for cmdline, says, never in ((usb, "Leave the USB drive in", "network cable"), (net, "Leave the network cable in", "USB drive")):
+            # EXTRA_CMDLINE can add an argument that ends in url=: still a USB install
+            extra = Path(tmp, "extra")
+            extra.write_text("BOOT_IMAGE=/casper/vmlinuz autoinstall t3os.auto cloud-config-url=http://192.0.2.10/config quiet --- quiet\n")
+            for cmdline, says, never in ((usb, "Leave the USB drive in", "network cable"), (extra, "Leave the USB drive in", "network cable"),
+                                         (net, "Leave the network cable in", "USB drive")):
                 for step in "14":
                     text = re.sub(r"\s*\n\s*", " ", self.draw(("step", step), CMDLINE=str(cmdline)))
                     self.assertNotIn(never, text)

@@ -13,7 +13,7 @@ set -u
 here=$(dirname "$0")
 tty=${TERMINAL:-/dev/tty8}
 # A network install (PXE) has url= on the kernel line: no USB drive to leave in or take out.
-netboot=$(grep -qs '\burl=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
+netboot=$(grep -Eqs '(^|[[:space:]])url=' "${CMDLINE:-/proc/cmdline}" && echo 1 || true)
 run=${STATE:-/run/t3os}
 mkdir -p "$run"
 esc=$(printf '\033')
